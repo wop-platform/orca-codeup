@@ -1,0 +1,620 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Codeup</title>
+    <style>
+      :root {
+        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+        --card: rgba(255, 255, 255, 0.035);
+        --card-border: rgba(255, 255, 255, 0.08);
+        --hover: rgba(255, 255, 255, 0.075);
+        --accent: #4da3ff;
+        --ok: #32d74b;
+        --bad: #ff6961;
+      }
+      body {
+        margin: 0;
+        padding: 14px 14px 18px;
+        font-family: system-ui, -apple-system, sans-serif;
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--foreground, #e8e8ea);
+        background: var(--background, transparent);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* ---- 入场：面板打开一次性 260ms 淡入上移（reduced-motion 降级为纯淡入） ---- */
+      @keyframes rise {
+        from { opacity: 0; transform: translateY(5px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      header, .ctx, .group { animation: rise 260ms var(--ease-out) both; }
+      .group:nth-of-type(1) { animation-delay: 30ms; }
+      .group:nth-of-type(2) { animation-delay: 60ms; }
+      .group:nth-of-type(3) { animation-delay: 90ms; }
+      .group:nth-of-type(4) { animation-delay: 120ms; }
+      footer, .status { animation: rise 260ms var(--ease-out) 150ms both; }
+
+      /* ---- 头部 ---- */
+      header { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
+      .logo {
+        flex: none; width: 30px; height: 30px; border-radius: 8px;
+        display: flex; align-items: center; justify-content: center;
+        color: #fff;
+        background: linear-gradient(135deg, #3572f0, #7c4dff);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 2px 8px rgba(53, 114, 240, 0.35);
+      }
+      .logo svg { width: 16px; height: 16px; }
+      .title { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
+      .badge {
+        font-size: 10px; font-weight: 500; letter-spacing: 0.02em;
+        color: var(--muted-foreground, #9a9aa0);
+        border: 1px solid var(--card-border); border-radius: 999px; padding: 1px 7px;
+        background: var(--card);
+      }
+      .title-row { display: flex; align-items: center; gap: 7px; }
+
+      .ctx { margin: 0 0 12px; color: var(--muted-foreground, #9a9aa0); white-space: pre-wrap; }
+      .ctx b { color: var(--foreground, #e8e8ea); font-weight: 600; }
+
+      /* ---- 分组卡 ---- */
+      .group {
+        border: 1px solid var(--card-border); border-radius: 12px;
+        background: var(--card); padding: 10px; margin: 0 0 10px;
+      }
+      .section {
+        margin: -2px 2px 8px; font-size: 10.5px; font-weight: 600;
+        letter-spacing: 0.08em; color: var(--muted-foreground, #9a9aa0);
+        text-transform: uppercase;
+        display: flex; align-items: center; gap: 6px;
+      }
+      .section .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); opacity: 0.85; }
+      .section.t2 .dot { background: var(--bad); }
+      .section small { margin-left: auto; font-size: 9.5px; font-weight: 500; letter-spacing: 0.03em; opacity: 0.75; text-transform: none; }
+
+      /* ---- 终端选择 ---- */
+      .term-row { display: flex; gap: 8px; }
+      .term-row select { width: auto; flex: 1 1 auto; min-width: 0; }
+      .term-row button { flex: none; }
+      select, input {
+        width: 100%; box-sizing: border-box;
+        padding: 6px 9px; font: inherit;
+        color: var(--foreground, #e8e8ea);
+        background: var(--input, rgba(255, 255, 255, 0.05));
+        border: 1px solid var(--card-border); border-radius: 8px;
+        transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+      }
+      select { font-family: ui-monospace, SF Mono, Menlo, monospace; font-size: 11.5px; color: var(--ok); }
+      select:focus-visible, input:focus-visible { outline: none; border-color: var(--ring, var(--accent)); }
+      .hint {
+        font-size: 11px; color: var(--muted-foreground, #8a8a90);
+        margin: 6px 2px 0; line-height: 1.45;
+      }
+
+      /* ---- 按钮 ---- */
+      .row { display: flex; gap: 8px; flex-wrap: wrap; }
+      .row + .row { margin-top: 8px; }
+      button {
+        flex: 1 1 auto; min-width: min-content; margin: 0; padding: 7px 10px;
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        border: 1px solid var(--card-border); border-radius: 9px;
+        background: rgba(255, 255, 255, 0.05); color: var(--foreground, #e8e8ea);
+        cursor: pointer; font: inherit; font-weight: 500; white-space: nowrap;
+        transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out),
+          border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+        -webkit-user-select: none; user-select: none;
+      }
+      button svg { flex: none; width: 14px; height: 14px; opacity: 0.75; }
+      button:active { transform: scale(0.97); }
+      button:focus-visible { outline: 2px solid var(--ring, var(--accent)); outline-offset: 1px; }
+      button:disabled { opacity: 0.4; cursor: not-allowed; }
+      button:disabled:active { transform: none; }
+      @media (hover: hover) and (pointer: fine) {
+        button:not(:disabled):hover { background: var(--hover); border-color: rgba(255, 255, 255, 0.16); }
+        button.danger:not(:disabled):hover {
+          background: rgba(255, 69, 58, 0.16); border-color: rgba(255, 105, 97, 0.55);
+        }
+      }
+      button.danger {
+        border-color: rgba(255, 105, 97, 0.4); color: var(--bad);
+        background: rgba(255, 69, 58, 0.08);
+      }
+      #btnRefresh { flex: none; width: 34px; height: 32px; padding: 0; border-radius: 8px; }
+      #mOk {
+        border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+        color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent);
+      }
+      #mOk.danger { border-color: rgba(255, 105, 97, 0.55); color: var(--bad); background: rgba(255, 69, 58, 0.16); }
+      #mCancel { background: transparent; }
+
+      /* ---- 状态条：空时占位为零，有内容时成卡 ---- */
+      .status {
+        margin: 10px 0 0; padding: 8px 10px; white-space: pre-wrap;
+        font-size: 12px; color: var(--foreground, #e8e8ea);
+        border: 1px solid var(--card-border); border-radius: 9px; background: var(--card);
+      }
+      .status:empty { display: none; }
+
+      footer.hint {
+        margin: 12px 2px 0; padding-top: 10px;
+        border-top: 1px solid var(--card-border);
+      }
+
+      /* ---- 弹层：居中（模态豁免），220ms 淡入缩放 ---- */
+      .modal-mask {
+        position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
+        backdrop-filter: blur(2px);
+        display: flex; align-items: center; justify-content: center;
+        opacity: 1; transition: opacity 200ms var(--ease-out), display 200ms allow-discrete;
+      }
+      .modal-mask.hidden { display: none; opacity: 0; }
+      .modal {
+        width: 85%; max-width: 420px;
+        background: var(--popover, #1e1e22); color: var(--popover-foreground, #eee);
+        border: 1px solid var(--card-border); border-radius: 14px; padding: 14px;
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+        transform: scale(1); opacity: 1;
+        transition: transform 220ms var(--ease-out), opacity 220ms var(--ease-out);
+      }
+      @starting-style {
+        .modal-mask { opacity: 0; }
+        .modal { transform: scale(0.96); opacity: 0; }
+      }
+      .modal h2 { font-size: 13px; font-weight: 650; letter-spacing: -0.01em; margin: 0 0 8px; }
+      .modal p { margin: 0 0 10px; white-space: pre-wrap; line-height: 1.5; color: var(--muted-foreground, #aaa); }
+      .modal p code { color: var(--foreground, #eee); background: none; }
+      .modal p div { font-size: 11px; margin-bottom: 3px; color: var(--muted-foreground, #9a9aa0); }
+      .modal p input { margin: 0; }
+      .modal p select { margin: 0; }
+
+      .hidden { display: none; }
+      .out { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--card-border); border-radius: 10px;
+        background: rgba(255,255,255,0.02); overflow: auto; max-height: 420px;
+        font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
+      .out table { border-collapse: collapse; width: 100%; }
+      .out th, .out td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid rgba(255,255,255,0.06);
+        white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
+      .out th { color: var(--muted-foreground, #9a9aa0); font-weight: 600; }
+      .out tr:last-child td { border-bottom: none; }
+      .out .warn { color: #e6b450; }
+
+      @media (prefers-reduced-motion: reduce) {
+        header, .ctx, .group, footer, .status { animation: none; }
+        button, .modal, .modal-mask { transition-duration: 1ms; }
+        button:active { transform: none; }
+      }
+      @media (prefers-reduced-transparency: reduce) {
+        .modal-mask { backdrop-filter: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>
+        </svg>
+      </div>
+      <div>
+        <div class="title-row"><h1 class="title">Codeup 控制台</h1><span class="badge">后台执行 · 面板渲染</span></div>
+        <p class="ctx" id="ctx" style="margin:0">读取工作区…</p>
+      </div>
+    </header>
+
+    <div class="group">
+      <div class="section"><span class="dot"></span>输出 · 后台执行（不写终端）</div>
+      <pre class="out" id="out" hidden></pre>
+      <div class="term-row">
+        <select id="terms" hidden></select>
+        <button id="btnRefresh" title="刷新上下文" aria-label="刷新上下文">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>
+          </svg>
+        </button>
+      </div>
+      <p class="hint" id="noTerm" hidden>「建 MR」与「diff 预览」需要终端 cwd 在仓库里（在 Orca 开一个终端并 cd 进仓库）；其余按钮全部后台执行，不碰终端。</p>
+    </div>
+
+    <div class="group">
+      <div class="section"><span class="dot"></span>查看</div>
+      <div class="row">
+        <button id="btnMrs" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h13M3 12h13M3 18h13"/></svg>
+          MR 列表
+        </button>
+        <button id="btnWis" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8.5 12 2.5 2.5 5-5"/></svg>
+          工作项
+        </button>
+        <button id="btnSelf" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 9.5C8 19 5 15.5 5 11V6z"/><path d="m9 11.5 2 2 4-4"/></svg>
+          环境自检
+        </button>
+      </div>
+      <div class="row">
+        <button id="btnMrD" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+          MR 详情…
+        </button>
+        <button id="btnWiD" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h6"/></svg>
+          工作项详情…
+        </button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="section"><span class="dot"></span>变更 · T1</div>
+      <div class="row">
+        <button id="btnCreate" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5V15a3 3 0 0 0 3 3h6.5"/></svg>
+          建 MR…
+        </button>
+        <button id="btnComment" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          评论…
+        </button>
+      </div>
+      <div class="row">
+        <button id="btnTrans" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>
+          工作项流转…
+        </button>
+        <button id="btnClaim" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-3.9 3.1-7 7-7s7 3.1 7 7"/><path d="m15.5 11.5 2 2 4-4"/></svg>
+          认领工作项…
+        </button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="section t2"><span class="dot"></span>变更 · T2<small>二次确认</small></div>
+      <div class="row">
+        <button id="btnApprove" class="danger" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 5-5"/></svg>
+          评审通过…
+        </button>
+        <button id="btnMerge" class="danger" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="2.5"/><circle cx="6" cy="6" r="2.5"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
+          合并…
+        </button>
+      </div>
+    </div>
+
+    <footer class="hint">
+      除「建 MR / diff 预览」外全部按钮后台执行，结果渲染在上方输出区（写操作 4xx 时按提示降级到网页）。
+      token：终端跑一次 codeup auth 写 ~/.orca-codeup/token（0600）；worker 只读注入子进程，面板零接触。
+    </footer>
+    <p class="status" id="status"></p>
+
+    <!-- 表单弹层（T1）与确认弹层（T2）共用壳 -->
+    <div class="modal-mask hidden" id="mask">
+      <div class="modal" role="dialog" aria-modal="true">
+        <h2 id="mTitle"></h2>
+        <div id="mBody"></div>
+        <div class="row" style="margin-top:4px">
+          <button id="mCancel">取消</button>
+          <button id="mOk">执行</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      'use strict'
+      var statusEl = document.getElementById('status')
+      var ctxEl = document.getElementById('ctx')
+      var outEl = document.getElementById('out')
+      var termsEl = document.getElementById('terms')
+      var noTermEl = document.getElementById('noTerm')
+      function call(action, params) {
+        var orca = window.orca
+        if (!orca || typeof orca.host.call !== 'function') {
+          return Promise.resolve({ ok: false, errorCode: 'no_host', error: '面板不在 Orca 宿主中' })
+        }
+        // terminal.sendText / cli.run 都是 worker 侧方法（orca.panels.handle），
+        // 面板不能直调宿主 API，一律经 plugin.request 转发（main.mjs 注册）
+        var p = (action === 'terminal.sendText' || action === 'cli.run')
+          ? orca.host.call('plugin.request', { name: action, input: params })
+          : orca.host.call(action, params)
+        // 宿主面板请求上限 120s（PLUGIN_PANEL_REQUEST_MAX_TIMEOUT_MS）；cli.run 跑 CLI + 网络，放宽到 110s，
+        // 其余 15s 兜底：宿主失联时不再永久卡"读取工作区…"
+        var ms = action === 'cli.run' ? 110000 : 15000
+        var timeout = new Promise(function (resolve) {
+          setTimeout(function () {
+            resolve({ ok: false, errorCode: 'timeout', error: '宿主 ' + Math.round(ms / 1000) + ' 秒无应答' })
+          }, ms)
+        })
+        return Promise.race([
+          p.then(function (value) {
+            return { ok: true, value: value }
+          }, function (e) {
+            return { ok: false, errorCode: (e && e.code) || 'action_failed', error: (e && e.message) || String(e) }
+          }),
+          timeout
+        ])
+      }
+
+      var branch = null
+      function refreshContext(silent) {
+        if (!silent) ctxEl.textContent = '读取工作区…'
+        call('workspace.readContext').then(function (result) {
+          if (!result.ok) {
+            if (!silent) ctxEl.textContent = '读取失败：' + (result.error || result.errorCode)
+            return
+          }
+          if (!result.value) {
+            if (!silent) ctxEl.textContent = '没有焦点 worktree'
+            return
+          }
+          ctxEl.innerHTML = ''
+          var b = document.createElement('b')
+          b.textContent = result.value.displayName
+          ctxEl.appendChild(b)
+          ctxEl.appendChild(document.createTextNode(' @ ' + result.value.branch))
+          var ts = result.value.terminals || []
+          var prev = termsEl.value
+          termsEl.innerHTML = ''
+          ts.forEach(function (t, i) {
+            var o = document.createElement('option')
+            o.value = t.id
+            o.textContent = '终端 ' + (i + 1) + ' · ' + trunc(String(t.id).replace(/^term_/, ''), 12)
+            o.title = t.id
+            termsEl.appendChild(o)
+          })
+          var has = ts.length > 0
+          if (has && prev) {
+            var ids = ts.map(function (t) { return t.id })
+            if (ids.indexOf(prev) !== -1) termsEl.value = prev
+          }
+          termsEl.hidden = !has
+          noTermEl.hidden = has
+          setEnabled(true)
+        })
+      }
+      function trunc(s, n) { return String(s).length > n ? String(s).slice(0, n - 1) + '…' : String(s) }
+      function setEnabled(on) {
+        ;['btnMrs','btnWis','btnSelf','btnMrD','btnWiD','btnCreate','btnComment','btnTrans','btnClaim','btnApprove','btnMerge'].forEach(function (id) {
+          document.getElementById(id).disabled = !on
+        })
+      }
+      function status(msg) { statusEl.textContent = msg }
+
+      // 单引号安全转义：内容包进 shq() 后可以安全嵌进单引号字符串
+      function shq(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'" }
+      function sendCli(args) {
+        var text =
+          'if [ -x ~/.orca-codeup/bin/codeup ]; then ~/.orca-codeup/bin/codeup ' + args +
+          "; else echo '✗ codeup CLI 未部署：⌘J 运行 “Codeup: 重新部署 CLI”'; fi"
+        var terminalId = termsEl.value
+        if (!terminalId) { status('✗ 没有可用终端'); return Promise.resolve() }
+        return call('terminal.sendText', { terminalId: terminalId, text: text, enter: true }).then(function (r) {
+          status(r.ok ? '✓ 已发送到终端（结果见终端）' : '✗ 发送失败：' + (r.error || r.errorCode))
+        })
+      }
+
+      // 后台执行：args 是 CLI 参数数组（不经 shell），json=false 时 CLI 输出按文本渲染
+      function runCli(args, json) {
+        status('⏳ 执行中：codeup ' + args.join(' ') + ' …')
+        return call('cli.run', { args: args, json: json !== false }).then(function (r) {
+          if (!r.ok) { renderOut('✗ ' + (r.error || r.errorCode)); return }
+          var v = r.value
+          if (v && v.ok === false) { renderOut('✗ ' + (v.error || 'CLI 失败')); return }
+          renderOut(v && v.output !== undefined ? v.output : v, v && v.warning)
+          status(v && v.warning ? '✓ 完成（有警告）' : '✓ 完成')
+        })
+      }
+
+      // 渲染 CLI 结果：{headers,rows} → 表格；对象 → 键值；其余 → 纯文本
+      function renderOut(value, warning) {
+        outEl.hidden = false
+        outEl.className = 'out'
+        outEl.innerHTML = ''
+        if (value && Array.isArray(value.headers) && Array.isArray(value.rows)) {
+          var t = document.createElement('table')
+          var thead = document.createElement('tr')
+          value.headers.forEach(function (h) {
+            var th = document.createElement('th'); th.textContent = h; thead.appendChild(th)
+          })
+          t.appendChild(thead)
+          value.rows.forEach(function (row) {
+            var tr = document.createElement('tr')
+            row.forEach(function (cell) {
+              var td = document.createElement('td'); td.textContent = String(cell); td.title = String(cell); tr.appendChild(td)
+            })
+            t.appendChild(tr)
+          })
+          outEl.appendChild(t)
+          warning = warning || (Array.isArray(value.warnings) && value.warnings.length ? value.warnings.join('\n') : '')
+        } else if (value && typeof value === 'object') {
+          var t2 = document.createElement('table')
+          Object.keys(value).forEach(function (k) {
+            var tr = document.createElement('tr')
+            var th = document.createElement('th'); th.textContent = k
+            var td = document.createElement('td')
+            var v2 = value[k]
+            td.textContent = typeof v2 === 'object' && v2 !== null ? JSON.stringify(v2) : String(v2)
+            td.title = td.textContent
+            tr.appendChild(th); tr.appendChild(td); t2.appendChild(tr)
+          })
+          outEl.appendChild(t2)
+        } else {
+          // 纯文本（selftest/写操作 stdout）：white-space 由 CSS 控制
+          outEl.textContent = String(value)
+        }
+        if (warning) {
+          var w = document.createElement('div')
+          w.className = 'warn'
+          w.textContent = String(warning).replace(/^/gm, '⚠ ')
+          outEl.appendChild(w)
+        }
+      }
+
+      // ---- 弹层 ----
+      var mask = document.getElementById('mask')
+      var mTitle = document.getElementById('mTitle')
+      var mBody = document.getElementById('mBody')
+      var mOk = document.getElementById('mOk')
+      var mCancel = document.getElementById('mCancel')
+      function openModal(title, bodyNodes, okLabel, danger, onOk) {
+        mTitle.textContent = title
+        mBody.innerHTML = ''
+        bodyNodes.forEach(function (n) { mBody.appendChild(n) })
+        mOk.textContent = okLabel
+        mOk.className = danger ? 'danger' : ''
+        mask.classList.remove('hidden')
+        mOk.onclick = function () { close(); onOk() }
+        mCancel.onclick = close
+        function close() { mask.classList.add('hidden'); mOk.onclick = mCancel.onclick = null }
+      }
+      function field(label, placeholder, value) {
+        var p = document.createElement('p')
+        var l = document.createElement('div')
+        l.textContent = label
+        var i = document.createElement('input')
+        i.placeholder = placeholder || ''
+        if (value !== undefined) i.value = value
+        p.appendChild(l); p.appendChild(i)
+        return { node: p, input: i }
+      }
+      function note(text) {
+        var p = document.createElement('p')
+        p.textContent = text
+        p.className = 'hint'
+        return p
+      }
+      function diffPeek(getId) {
+        var p = document.createElement('p')
+        p.className = 'row'
+        var b = document.createElement('button')
+        b.type = 'button'
+        b.textContent = '先在终端预览 diff（不执行本操作）'
+        b.onclick = function () {
+          var id = getId()
+          if (!id) { status('✗ 先填 MR 编号'); return }
+          sendCli('mr ' + id + ' --diff')
+        }
+        p.appendChild(b)
+        return p
+      }
+
+      // ---- 查看 ----
+      document.getElementById('btnMrs').onclick = function () { runCli(['mrs']) }
+      document.getElementById('btnWis').onclick = function () { runCli(['workitems']) }
+      document.getElementById('btnSelf').onclick = function () { runCli(['selftest'], false) }
+      document.getElementById('btnMrD').onclick = function () {
+        var id = field('MR 编号（!后的数字）', '如 39')
+        var repo = field('仓库（可选，数字 id 或路径；空=自动）', '后台执行不在仓库目录，多仓库时必填')
+        openModal('MR 详情', [
+          note('后台执行：评审人/规模/合并门槛/评论渲染在下方输出区。多仓库组织里请填仓库（CLI 无法从终端 cwd 推断）。'),
+          id.node, repo.node
+        ], '查看', false, function () {
+          if (!id.input.value.trim()) { status('✗ 需要 MR 编号'); return }
+          var args = ['mr', id.input.value.trim()]
+          if (repo.input.value.trim()) args.push('--repo', repo.input.value.trim())
+          runCli(args)
+        })
+      }
+      document.getElementById('btnWiD').onclick = function () {
+        var id = field('工作项编号（serialNumber）', '如 KFPT-206')
+        openModal('工作项详情', [
+          note('后台执行：描述（测试地址/步骤/期望）、负责人、迭代与状态渲染在下方输出区。'),
+          id.node
+        ], '查看', false, function () {
+          if (!id.input.value.trim()) { status('✗ 需要工作项编号'); return }
+          runCli(['workitem', id.input.value.trim()])
+        })
+      }
+      // ---- T1 ----
+      document.getElementById('btnCreate').onclick = function () {
+        var t = field('标题（留空 = WIP: <分支> → <默认分支>）', '可选')
+        openModal('建 MR（当前终端目录的仓库）', [
+          note('源分支 = 终端当前分支；目标 = 仓库默认分支。确保终端 cwd 在目标仓库里。'),
+          t.node
+        ], '创建', false, function () {
+          var args = 'create-mr'
+          if (t.input.value.trim()) args += ' --title ' + shq(t.input.value.trim())
+          sendCli(args)
+        })
+      }
+      document.getElementById('btnComment').onclick = function () {
+        var id = field('MR 编号（!后的数字）', '如 15')
+        var text = field('评论内容', '必填')
+        var repo = field('仓库（可选；多仓库时必填）', '后台执行无法从终端 cwd 推断')
+        openModal('MR 评论', [id.node, text.node, repo.node], '评论', false, function () {
+          if (!id.input.value.trim() || !text.input.value.trim()) { status('✗ MR 编号和内容都必填'); return }
+          var args = ['comment', id.input.value.trim(), '--text', text.input.value.trim()]
+          if (repo.input.value.trim()) args.push('--repo', repo.input.value.trim())
+          runCli(args, false)
+        })
+      }
+      document.getElementById('btnTrans').onclick = function () {
+        var id = field('工作项编号（serialNumber）', '如 PDS-xxx / 数字')
+        var st = field('目标状态（id 或中文名）', '如 已修复 / 处理中')
+        openModal('工作项流转', [
+          note('后台执行。状态中文名会自动反查 id；查不到时传状态标识符（见工作项列表）。'),
+          id.node, st.node
+        ], '流转', false, function () {
+          if (!id.input.value.trim() || !st.input.value.trim()) { status('✗ 编号和状态都必填'); return }
+          runCli(['transition', id.input.value.trim(), '--status', st.input.value.trim()], false)
+        })
+      }
+      document.getElementById('btnClaim').onclick = function () {
+        var id = field('工作项编号（留空 = 浏览待认领清单）', '如 KFPT-208')
+        openModal('认领工作项（T1 直接执行）', [
+          note('后台执行。指派给自己并流转到「处理中」；已指派/已在目标状态自动跳过。留空编号 = 列出未指派需求/缺陷。'),
+          id.node
+        ], '认领', false, function () {
+          if (!id.input.value.trim()) { runCli(['claim']); return }
+          runCli(['claim', id.input.value.trim()])
+        })
+      }
+
+      // ---- T2 ----
+      document.getElementById('btnApprove').onclick = function () {
+        var id = field('MR 编号（!后的数字）', '如 15')
+        var repo = field('仓库（可选；多仓库时必填）', '后台执行无法从终端 cwd 推断')
+        openModal('⚠ 评审通过（T2）', [
+          note('后台执行，将对指定 MR 提交评审通过。此操作会真实生效。'),
+          id.node, repo.node,
+          diffPeek(function () { return id.input.value.trim() })
+        ], '确认通过', true, function () {
+          if (!id.input.value.trim()) { status('✗ 需要 MR 编号'); return }
+          var args = ['approve', id.input.value.trim()]
+          if (repo.input.value.trim()) args.push('--repo', repo.input.value.trim())
+          runCli(args, false)
+        })
+      }
+      document.getElementById('btnMerge').onclick = function () {
+        var id = field('MR 编号（!后的数字）', '如 15')
+        var repo = field('仓库（可选；多仓库时必填）', '后台执行无法从终端 cwd 推断')
+        var p = document.createElement('p')
+        var l = document.createElement('div'); l.textContent = '合并方式'
+        var s = document.createElement('select')
+        ;[['', '自动（按仓库能力）'], ['ff-only', 'ff-only'], ['no-fast-forward', 'no-fast-forward'], ['squash', 'squash'], ['rebase', 'rebase']].forEach(function (t) {
+          var o = document.createElement('option'); o.value = t[0]; o.textContent = t[1]; s.appendChild(o)
+        })
+        p.appendChild(l); p.appendChild(s)
+        openModal('⚠ 合并 MR（T2 · 不可轻易撤销）', [
+          note('后台执行，将把源分支合入目标分支并真实落库。请确认 CI/评审状态。'),
+          id.node, repo.node, p,
+          diffPeek(function () { return id.input.value.trim() })
+        ], '确认合并', true, function () {
+          if (!id.input.value.trim()) { status('✗ 需要 MR 编号'); return }
+          var args = ['merge', id.input.value.trim()]
+          if (s.value) args.push('--type', s.value)
+          if (repo.input.value.trim()) args.push('--repo', repo.input.value.trim())
+          runCli(args, false)
+        })
+      }
+
+      document.getElementById('btnRefresh').onclick = function () { refreshContext() }
+      // 多终端：4s 静默轮询 + 可见/聚焦即时刷新，新开终端自动进下拉框；静默失败不打扰当前展示
+      setInterval(function () { if (!document.hidden && document.activeElement !== termsEl) refreshContext(true) }, 4000)
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshContext(true) })
+      window.addEventListener('focus', function () { refreshContext(true) })
+      termsEl.addEventListener('focus', function () { refreshContext(true) })
+      refreshContext()
+    </script>
+  </body>
+</html>

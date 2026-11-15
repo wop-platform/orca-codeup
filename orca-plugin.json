@@ -1,0 +1,29 @@
+{
+  "manifestVersion": 1,
+  "id": "codeup",
+  "publisher": "dreambt",
+  "name": "Codeup",
+  "version": "0.4.0",
+  "description": "阿里云云效 Codeup MR + Projex 工作项控制台：面板按钮后台执行（cli.run）+ 面板渲染结果（codeup CLI），token 经 codeup auth 落 0600 文件、worker 只读、面板零接触。",
+  "author": { "name": "dreambt" },
+  "repository": "https://codeup.aliyun.com/610b3c9d86508f8da8b08436/gtsp/open-platform/wop-java-showcase",
+  "engines": { "orca": ">=1.4.0" },
+  "pluginApi": 1,
+  "main": "main.mjs",
+  "contributes": {
+    "panels": [
+      { "id": "console", "title": "Codeup", "icon": "git-pull-request", "entry": "panel.html" }
+    ],
+    "commands": [
+      { "id": "codeup.mrs", "title": "Codeup: MR 列表（终端）", "context": "worktree" },
+      { "id": "codeup.workitems", "title": "Codeup: 工作项列表（终端）", "context": "worktree" },
+      { "id": "codeup.claim", "title": "Codeup: 认领工作项（终端）", "context": "worktree" },
+      { "id": "codeup.deploy", "title": "Codeup: 重新部署 CLI", "context": "global" }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "terminal:send" },
+    { "kind": "notifications:show" }
+  ]
+}
