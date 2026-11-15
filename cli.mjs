@@ -308,6 +308,16 @@ async function cmdMrs(flags) {
   if (flags.repo) {
     const repo = await resolveRepo(flags.repo)
     items = items.filter((m) => String(mrProjectId(m)) === String(repo.id))
+  } else {
+    // 后台执行默认收敛到 cwd 对应仓库：面板「MR 列表」预期是当前仓库，不是全组织
+    const suffix = cwdRepoSuffix()
+    if (suffix) {
+      const hit = items.find((m) => {
+        const p = String(pick(m, 'targetProjectPathWithNamespace', 'target_project_path_with_namespace') || '')
+        return p === suffix || p.endsWith('/' + suffix)
+      })
+      if (hit) items = items.filter((m) => String(mrProjectId(m)) === String(mrProjectId(hit)))
+    }
   }
   const open = items.filter((m) => OPEN_STATUSES.includes(mrStatus(m)))
   const shown = flags.all ? items : open
@@ -324,7 +334,10 @@ async function cmdMrs(flags) {
   ])
   // --json：{headers, rows} 与表格同源，面板（worker cli.run）直接渲染
   if (flags.json) {
-    console.log(JSON.stringify({ headers: ['#', '状态', '标题', '仓库', '源→目标', '作者', '信号', '更新'], rows }))
+    const note = flags.repo ? undefined
+      : (cwdRepoSuffix() ? `已按当前目录仓库过滤（--repo 可覆盖）`
+        : '当前目录读不出 Codeup 仓库，展示全组织 MR（--repo 可指定）')
+    console.log(JSON.stringify({ headers: ['#', '状态', '标题', '仓库', '源→目标', '作者', '信号', '更新'], rows, note }))
     return
   }
   table(['#', '状态', '标题', '仓库', '源→目标', '作者', '信号', '更新'], rows)
@@ -508,7 +521,15 @@ async function cmdWorkitems(flags) {
       failed.push(`${cat}: ${error.message}`)
     }
   }
+  // D4 最小看板：类别徽标 + 当前分支关联（分支名含 serialNumber 时标 ⚑）
+  const branch = typeof process.env.CODEUP_BRANCH === 'string' ? process.env.CODEUP_BRANCH : null
+  const catOf = (w) => String(pick(w, 'category') || (String(pick(w, 'serialNumber') || '').split('-')[0] || '?'))
+  const linked = (w) => {
+    const serial = String(pick(w, 'serialNumber') || '')
+    return branch && serial && branch.toUpperCase().includes(serial) ? '⚑' : ''
+  }
   const rows = items.map((w) => [
+    linked(w) + catOf(w),
     pick(w, 'serialNumber', 'id') || '-',
     pick(w, 'subject', 'title') || '-',
     wiStatusName(w),
@@ -517,10 +538,10 @@ async function cmdWorkitems(flags) {
   ])
   // --json：{headers, rows} 与表格同源，面板（worker cli.run）直接渲染
   if (flags.json) {
-    console.log(JSON.stringify({ headers: ['编号', '标题', '状态', '负责人', '更新'], rows, warnings: failed }))
+    console.log(JSON.stringify({ headers: ['类别', '编号', '标题', '状态', '负责人', '更新'], rows, warnings: failed }))
     return
   }
-  table(['编号', '标题', '状态', '负责人', '更新'], rows)
+  table(['类别', '编号', '标题', '状态', '负责人', '更新'], rows)
   const note = `共 ${items.length} 条${flags.category ? '' : '（需求+任务+缺陷）'} · codeup transition <编号> --status <状态id> 流转`
   console.log(c(E.dim, note))
   for (const f of failed) console.log(c(E.yellow, `⚠ ${f}`))
@@ -714,7 +735,7 @@ async function cmdClaim(id, flags) {
   }
   // 回读走详情接口（搜索索引有延迟）
   w = await api('GET', detailUrl)
-  if (flags.json) { console.log(JSON.stringify(w, null, 2)); return }
+  if (flags.json) { console.log(JSON.stringify({ note: `✓ 已认领 ${serial}  ${pick(w, 'subject', 'title') || ''}`, steps, 状态: wiStatusName(w), 负责人: wiAssignee(w) })); return }
   console.log(c(E.green, `✓ 已认领 ${serial}  ${pick(w, 'subject', 'title') || ''}`))
   for (const s of steps) console.log(`  · ${s}`)
   console.log(`  现状    状态 ${wiStatusName(w)}   负责人 ${wiAssignee(w)}`)

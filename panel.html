@@ -178,6 +178,7 @@
       .out th { color: var(--muted-foreground, #9a9aa0); font-weight: 600; }
       .out tr:last-child td { border-bottom: none; }
       .out .warn { color: #e6b450; }
+      .out .note { color: var(--muted-foreground, #9a9aa0); margin: 0 0 6px; }
 
       @media (prefers-reduced-motion: reduce) {
         header, .ctx, .group, footer, .status { animation: none; }
@@ -395,13 +396,19 @@
 
       // 后台执行：args 是 CLI 参数数组（不经 shell），json=false 时 CLI 输出按文本渲染
       function runCli(args, json) {
+        var t0 = Date.now()
         status('⏳ 执行中：codeup ' + args.join(' ') + ' …')
+        var tick = setInterval(function () {
+          status('⏳ 执行中：codeup ' + args.join(' ') + ' · ' + Math.round((Date.now() - t0) / 1000) + 's（全量拉取较慢，90s 会被 worker 终止）')
+        }, 3000)
         return call('cli.run', { args: args, json: json !== false }).then(function (r) {
-          if (!r.ok) { renderOut('✗ ' + (r.error || r.errorCode)); return }
+          clearInterval(tick)
+          var secs = Math.round((Date.now() - t0) / 1000) + 's'
+          if (!r.ok) { renderOut('✗ ' + (r.error || r.errorCode)); status('✗ 失败 · ' + secs); return }
           var v = r.value
-          if (v && v.ok === false) { renderOut('✗ ' + (v.error || 'CLI 失败')); return }
+          if (v && v.ok === false) { renderOut('✗ ' + (v.error || 'CLI 失败')); status('✗ 失败 · ' + secs); return }
           renderOut(v && v.output !== undefined ? v.output : v, v && v.warning)
-          status(v && v.warning ? '✓ 完成（有警告）' : '✓ 完成')
+          status((v && v.warning ? '✓ 完成（有警告）' : '✓ 完成') + ' · ' + secs)
         })
       }
 
@@ -410,6 +417,12 @@
         outEl.hidden = false
         outEl.className = 'out'
         outEl.innerHTML = ''
+        if (value && typeof value.note === 'string') {
+          var n = document.createElement('div')
+          n.className = 'note'
+          n.textContent = value.note
+          outEl.appendChild(n)
+        }
         if (value && Array.isArray(value.headers) && Array.isArray(value.rows)) {
           var t = document.createElement('table')
           var thead = document.createElement('tr')

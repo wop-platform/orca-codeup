@@ -70,11 +70,10 @@ async function resolveWorkspacePath(orca) {
     const list = Array.isArray(listed?.workspaces) ? listed.workspaces : []
     const byName = list.filter((w) => w && w.path && !w.hostId && w.name === ctx?.displayName)
     if (!byName.length) return {}
-    if (byName.length === 1) return { cwd: byName[0].path }
-    const byBranch = byName.find((w) => w.branch === ctx?.branch)
-    return byBranch
-      ? { cwd: byBranch.path }
-      : { cwd: byName[0].path, warning: `工作区按名称匹配到 ${byName.length} 个，已选第一个；如非预期请在参数里显式 --repo` }
+    const pickW = byName.length === 1 ? byName[0] : (byName.find((w) => w.branch === ctx?.branch) || byName[0])
+    return byName.length > 1 && pickW.branch !== ctx?.branch
+      ? { cwd: pickW.path, branch: pickW.branch, warning: `工作区按名称匹配到 ${byName.length} 个，已选第一个；如非预期请在参数里显式 --repo` }
+      : { cwd: pickW.path, branch: pickW.branch }
   } catch {
     return {}
   }
@@ -82,7 +81,7 @@ async function resolveWorkspacePath(orca) {
 
 const TOKEN_PATH = join(homedir(), '.orca-codeup', 'token')
 
-async function runCli(args, { json = true, cwd } = {}) {
+async function runCli(args, { json = true, cwd, branch } = {}) {
   const token = await readFile(TOKEN_PATH, 'utf8').then((t) => t.trim(), () => null)
   if (!token) {
     return { ok: false, error: '未认证：在终端跑一次 `codeup auth`（把 $YUNXIAO_ACCESS_TOKEN 写入 ~/.orca-codeup/token）' }
@@ -90,7 +89,7 @@ async function runCli(args, { json = true, cwd } = {}) {
   const argv = [join(pluginRoot, 'cli.mjs'), ...args, ...(json ? ['--json'] : [])]
   const child = spawn(process.execPath, argv, {
     cwd,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', YUNXIAO_ACCESS_TOKEN: token },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', YUNXIAO_ACCESS_TOKEN: token, ...(branch ? { CODEUP_BRANCH: branch } : {}) },
     stdio: ['ignore', 'pipe', 'pipe']
   })
   let stdout = ''
@@ -158,9 +157,12 @@ export default async function activate(orca) {
     orca.panels.handle('cli.run', async (input) => {
       const args = Array.isArray(input?.args) ? input.args.map(String) : []
       if (!args.length) return { ok: false, error: 'cli.run 需要 args 数组' }
-      const { cwd, warning } = await resolveWorkspacePath(orca)
-      const result = await runCli(args, { json: input?.json !== false, cwd })
+      const { cwd, branch, warning } = await resolveWorkspacePath(orca)
+      const result = await runCli(args, { json: input?.json !== false, cwd, branch })
       if (warning && result.ok && !result.warning) result.warning = warning
+      if (!cwd && result.ok && !result.warning) {
+        result.warning = '未匹配到本机工作区路径：MR 相关命令若报「当前目录不是 Codeup 仓库」，在弹层里填仓库（--repo）'
+      }
       return result
     })
   } else {

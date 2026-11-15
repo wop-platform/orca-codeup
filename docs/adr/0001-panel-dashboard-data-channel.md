@@ -112,4 +112,5 @@ Orca 升级后，2026-09-29 实测的方法表与面板协议均已过时，补�
 
 - **D2 已实现**：`codeup auth`（终端）写 `~/.orca-codeup/token` 0600，worker `runCli` 只读并在 spawn 时注入子进程 env；面板全程零接触 token。CLI 各命令 401/403 时降级提示走 stderr → worker 归一为 `{ok:false,error}`。
 - **数据面后台化**：`main.mjs` 注册 `orca.panels.handle('cli.run')`，面板除「建 MR / diff 预览」（依赖终端 cwd 的 git）外全部按钮改为后台执行 + 面板渲染（表格/键值/纯文本 + ⚠ 警告块），不再向用户终端敲命令。写操作成功 stdout ✓；claim 部分成功（指派成功、流转失败）的 ⚠ 在 stderr 且退出码 0，`runCli` 以 `warning` 带回面板。
-- D3 字段裁剪/分页与 D4 看板合并视图仍未实施（当前为全量 CLI 渲染形态），需要时再立项。
+- **D3 部分落地（0.4.1）**：`mrs` 默认收敛到 cwd 对应仓库（读不出 origin 时全组织 + note 提示），行数本就 slice(0,50)；结果侧 cap 未实测到问题（表格 JSON 远小于请求 cap），「按项数自适应减半」暂不实施——出现结果截断再补。
+- **D4 最小落地（0.4.1）**：workitems 表加类别列 + 当前分支关联 ⚑（worker 注入 `CODEUP_BRANCH` env，分支名含 serialNumber 即标记）；未做：30s 静默轮询（面板按钮即拉即看，轮询价值待定）、评论进展同步（D5 前置未验证）。

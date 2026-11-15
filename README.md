@@ -21,7 +21,7 @@
 
 - **面板 = 控制台 + 数据视图**：除「建 MR / diff 预览」（依赖终端 cwd 的 git）外，全部按钮后台执行、结果渲染在面板输出区（表格 / 键值 / 纯文本 + ⚠ 警告块）；写操作 4xx 降级提示原样带回。
 - **终端 = git 依赖入口 + bootstrap**：create-mr / diff 预览在终端跑；`codeup auth` 一次性写入 `~/.orca-codeup/token`（0600）。
-- **token（ADR-0001 D2）**：终端 env `YUNXIAO_ACCESS_TOKEN` → `codeup auth` 写文件；worker 只读并在 spawn 时注入子进程，面板零接触；插件 manifest 仍不声明 storage/secrets/settings。
+- **cwd 匹配（已知限制）**：worker 把 CLI 的 cwd 设为当前工作区路径（readContext 的 displayName/branch × workspace.list 的 path）。仅本机 worktree（hostId 为空）参与匹配；远程主机（WSL/SSH）的 path 不会用作本机 cwd。同名多 worktree 时优先 branch 命中，否则取第一个并在结果带 ⚠。匹配失败时 MR 命令需在弹层填 `--repo`。
 
 ## 前置条件
 

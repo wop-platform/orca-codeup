@@ -1,9 +1,11 @@
 ### Problem or use case
 
 I maintain an Orca plugin (dreambt.codeup) that integrates Alibaba Cloud
-DevOps (Codeup MRs + Projex work items) via the Codeup OpenAPI. Today it
-surfaces data through a contributed side panel + ⌘J commands that render CLI
-output in terminals — the only shape available under pluginApi v1.
+DevOps (Codeup MRs + Projex work items) via the Codeup OpenAPI. Since Orca
+shipped the built-in panel→worker bridge (`plugin.request` FRAMES_ONLY +
+worker-side `orca.panels.handle`), the plugin runs its CLI in background
+from the contributed panel and renders results (tables / key-value /
+warnings) in-panel — no terminal round-trips, no host patching.
 
 Meanwhile, Orca's built-in Tasks module only supports a closed provider
 union: `github` / `gitlab` / `linear` / `jira`
