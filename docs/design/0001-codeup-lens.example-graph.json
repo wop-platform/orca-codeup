@@ -1,0 +1,504 @@
+{
+ "schemaVersion": "0.3.1",
+ "kind": "graph",
+ "title": "MR !33 回调投递链路（人工图 M1）",
+ "lenses": [
+  "architecture",
+  "data-flow",
+  "data-model"
+ ],
+ "provenance": {
+  "repo": {
+   "owner": "your-org/your-project",
+   "name": "your-repo",
+   "host": "codeup.aliyun.com"
+  },
+  "base": {
+   "sha": "cdb4ed707436218c0de9ff99fc1ffef3a4f0c607",
+   "ref": "main"
+  },
+  "head": {
+   "sha": "d0fcabecefbe60eeeb1435eacfed3fb498736c9b",
+   "ref": "feature/your-branch"
+  },
+  "generator": {
+   "name": "codeup lens (M1)",
+   "version": "0.5.0"
+  }
+ },
+ "lanes": [
+  {
+   "id": "lane-src",
+   "label": "业务源"
+  },
+  {
+   "id": "lane-core",
+   "label": "回调核心"
+  },
+  {
+   "id": "lane-store",
+   "label": "存储"
+  },
+  {
+   "id": "lane-out",
+   "label": "外部投递"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "n-registry",
+   "label": "BizSourceConsumerRegistry",
+   "kind": "service",
+   "lane": "lane-core",
+   "delta": "modified",
+   "files": [
+    {
+     "path": "callback-core/src/main/java/com/example/application/service/BizSourceConsumerRegistry.java"
+    }
+   ]
+  },
+  {
+   "id": "n-pre",
+   "label": "SourceEventPreprocessor",
+   "kind": "module",
+   "lane": "lane-core",
+   "delta": "added",
+   "files": [
+    {
+     "path": "callback-core/src/main/java/com/example/domain/port/SourceEventPreprocessor.java"
+    }
+   ]
+  },
+  {
+   "id": "n-pre-bms",
+   "label": "BmsRawNotifyPreprocessor",
+   "kind": "module",
+   "lane": "lane-src",
+   "delta": "added",
+   "files": [
+    {
+     "path": "callback-core/src/main/java/com/example/infrastructure/bms/BmsRawNotifyPreprocessor.java"
+    }
+   ]
+  },
+  {
+   "id": "n-pre-wb",
+   "label": "WaybillStatusChangePreprocessor",
+   "kind": "module",
+   "lane": "lane-src",
+   "delta": "added",
+   "files": [
+    {
+     "path": "callback-core/src/main/java/com/example/infrastructure/waybillstatus/WaybillStatusChangePreprocessor.java"
+    }
+   ]
+  },
+  {
+   "id": "n-assembler",
+   "label": "EnvelopeAssembler",
+   "kind": "service",
+   "lane": "lane-core",
+   "delta": "modified",
+   "files": [
+    {
+     "path": "callback-core/src/main/java/com/example/domain/service/EnvelopeAssembler.java"
+    }
+   ]
+  },
+  {
+   "id": "n-orch",
+   "label": "CallbackOrchestrator",
+   "kind": "service",
+   "lane": "lane-core",
+   "delta": "modified",
+   "files": [
+    {
+     "path": "callback-core/src/main/java/com/example/application/orchestrator/CallbackOrchestrator.java"
+    }
+   ]
+  },
+  {
+   "id": "n-mapping",
+   "label": "FieldMappingEngine",
+   "kind": "function",
+   "lane": "lane-core",
+   "delta": "modified",
+   "files": [
+    {
+     "path": "callback-core/src/main/java/com/example/domain/service/FieldMappingEngine.java"
+    }
+   ]
+  },
+  {
+   "id": "n-taskrepo",
+   "label": "MyBatisDeliveryTaskRepository",
+   "kind": "datastore",
+   "lane": "lane-store",
+   "delta": "modified",
+   "files": [
+    {
+     "path": "callback-core/src/main/java/com/example/infrastructure/repository/db/MyBatisDeliveryTaskRepository.java"
+    }
+   ]
+  },
+  {
+   "id": "n-shard",
+   "label": "MonthFallbackShardingAlgorithm",
+   "kind": "config",
+   "lane": "lane-store",
+   "delta": "added",
+   "files": [
+    {
+     "path": "callback-core/src/main/java/com/example/infrastructure/config/MonthFallbackShardingAlgorithm.java"
+    }
+   ]
+  },
+  {
+   "id": "n-sender",
+   "label": "HttpCallbackSender",
+   "kind": "external",
+   "lane": "lane-out",
+   "delta": "modified",
+   "files": [
+    {
+     "path": "callback-core/src/main/java/com/example/infrastructure/transport/HttpCallbackSender.java"
+    }
+   ]
+  },
+  {
+   "id": "n-dead",
+   "label": "EventDeadRecorder",
+   "kind": "datastore",
+   "lane": "lane-store",
+   "delta": "modified",
+   "files": [
+    {
+     "path": "callback-core/src/main/java/com/example/application/service/EventDeadRecorder.java"
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "id": "e1",
+   "from": "n-pre-bms",
+   "to": "n-registry",
+   "kind": "call",
+   "delta": "added"
+  },
+  {
+   "id": "e2",
+   "from": "n-registry",
+   "to": "n-assembler",
+   "kind": "call",
+   "delta": "modified"
+  },
+  {
+   "id": "e3",
+   "from": "n-orch",
+   "to": "n-mapping",
+   "kind": "call",
+   "delta": "modified"
+  },
+  {
+   "id": "e4",
+   "from": "n-orch",
+   "to": "n-taskrepo",
+   "kind": "data",
+   "delta": "modified"
+  },
+  {
+   "id": "e5",
+   "from": "n-taskrepo",
+   "to": "n-shard",
+   "kind": "data",
+   "delta": "added"
+  },
+  {
+   "id": "e6",
+   "from": "n-orch",
+   "to": "n-dead",
+   "kind": "data",
+   "delta": "modified"
+  }
+ ],
+ "flows": [
+  {
+   "id": "f1",
+   "title": "业务源消息 → 投递任务",
+   "summary": "MQ 业务源消息经前置处理器补数/过滤后装配信封，落地投递任务并异步投递",
+   "delta": "modified",
+   "participants": [
+    {
+     "node": "n-pre-bms"
+    },
+    {
+     "node": "n-registry"
+    },
+    {
+     "node": "n-assembler"
+    },
+    {
+     "node": "n-orch"
+    },
+    {
+     "node": "n-mapping"
+    },
+    {
+     "node": "n-taskrepo"
+    }
+   ],
+   "messages": [
+    {
+     "id": "m1",
+     "from": "n-pre-bms",
+     "to": "n-registry",
+     "label": "processAll(payload)",
+     "kind": "sync",
+     "delta": "added",
+     "files": [
+      {
+       "path": "callback-core/src/main/java/com/example/infrastructure/bms/BmsRawNotifyPreprocessor.java"
+      }
+     ]
+    },
+    {
+     "id": "m2",
+     "from": "n-registry",
+     "to": "n-assembler",
+     "label": "assemble(envelope)",
+     "kind": "sync",
+     "delta": "modified"
+    },
+    {
+     "id": "m3",
+     "from": "n-assembler",
+     "to": "n-orch",
+     "label": "EventEnvelope → 事件通道",
+     "kind": "async",
+     "delta": "modified"
+    },
+    {
+     "id": "m4",
+     "from": "n-orch",
+     "to": "n-mapping",
+     "label": "applyEventMapping / OutboundMapping",
+     "kind": "sync",
+     "delta": "modified"
+    },
+    {
+     "id": "m5",
+     "from": "n-orch",
+     "to": "n-taskrepo",
+     "label": "buildTask + save",
+     "kind": "sync",
+     "delta": "modified"
+    }
+   ]
+  },
+  {
+   "id": "f2",
+   "title": "投递任务 → HTTP 回调",
+   "summary": "投递消费按 create_time 分片窗口 CAS 抢占状态后发出 HTTP 回调，失败落死信",
+   "delta": "modified",
+   "participants": [
+    {
+     "node": "n-taskrepo"
+    },
+    {
+     "node": "n-shard"
+    },
+    {
+     "node": "n-sender"
+    },
+    {
+     "node": "n-dead"
+    }
+   ],
+   "messages": [
+    {
+     "id": "m6",
+     "from": "n-taskrepo",
+     "to": "n-shard",
+     "label": "create_time ∈ 月分片",
+     "kind": "sync",
+     "delta": "added"
+    },
+    {
+     "id": "m7",
+     "from": "n-taskrepo",
+     "to": "n-sender",
+     "label": "casMarkDelivering → send",
+     "kind": "sync",
+     "delta": "modified"
+    },
+    {
+     "id": "m8",
+     "from": "n-sender",
+     "to": "n-dead",
+     "label": "重试耗尽 → 死信",
+     "kind": "async",
+     "delta": "modified"
+    }
+   ]
+  }
+ ],
+ "dataModel": {
+  "stores": [
+   {
+    "id": "s-mysql",
+    "label": "MySQL inner_gtsp_wop_callback",
+    "platform": "mysql",
+    "order": 1,
+    "delta": "modified"
+   }
+  ],
+  "tables": [
+   {
+    "id": "t-task",
+    "label": "wop_callback_deliv_task",
+    "store": "s-mysql",
+    "name": "wop_callback_deliv_task",
+    "delta": "modified",
+    "summary": "投递任务表，按 create_time 月分表 + 兜底表",
+    "columns": [
+     {
+      "name": "id",
+      "type": "bigint",
+      "key": "primary",
+      "delta": "unchanged"
+     },
+     {
+      "name": "msg_id",
+      "type": "varchar",
+      "delta": "unchanged"
+     },
+     {
+      "name": "msg_type_name",
+      "type": "varchar",
+      "delta": "unchanged"
+     },
+     {
+      "name": "biz_key",
+      "type": "varchar",
+      "delta": "unchanged"
+     },
+     {
+      "name": "tgt_url",
+      "type": "varchar",
+      "delta": "unchanged"
+     },
+     {
+      "name": "status",
+      "type": "int",
+      "key": "index",
+      "delta": "unchanged"
+     },
+     {
+      "name": "atmpt_times",
+      "type": "int",
+      "delta": "unchanged"
+     },
+     {
+      "name": "create_time",
+      "type": "datetime",
+      "key": "index",
+      "delta": "modified"
+     }
+    ],
+    "files": [
+     {
+      "path": "callback-core/src/main/resources/mapper/DeliveryTaskMapper.xml"
+     },
+     {
+      "path": "callback-core/src/main/java/com/example/infrastructure/repository/po/DeliveryTaskPO.java"
+     }
+    ]
+   },
+   {
+    "id": "t-call",
+    "label": "wop_callback_deliv_call_log",
+    "store": "s-mysql",
+    "name": "wop_callback_deliv_call_log",
+    "delta": "unchanged",
+    "summary": "投递调用日志",
+    "columns": [
+     {
+      "name": "id",
+      "type": "bigint",
+      "key": "primary",
+      "delta": "unchanged"
+     },
+     {
+      "name": "task_id",
+      "type": "bigint",
+      "key": "foreign",
+      "delta": "unchanged"
+     },
+     {
+      "name": "http_status",
+      "type": "int",
+      "delta": "unchanged"
+     }
+    ],
+    "files": [
+     {
+      "path": "callback-core/src/main/java/com/example/infrastructure/repository/po/CallLogPO.java"
+     }
+    ]
+   },
+   {
+    "id": "t-dead",
+    "label": "wop_callback_evt_deadltr",
+    "store": "s-mysql",
+    "name": "wop_callback_evt_deadltr",
+    "delta": "unchanged",
+    "summary": "事件死信表",
+    "columns": [
+     {
+      "name": "id",
+      "type": "bigint",
+      "key": "primary",
+      "delta": "unchanged"
+     },
+     {
+      "name": "event_key",
+      "type": "varchar",
+      "key": "index",
+      "delta": "unchanged"
+     },
+     {
+      "name": "fail_stage",
+      "type": "varchar",
+      "delta": "unchanged"
+     }
+    ],
+    "files": [
+     {
+      "path": "callback-core/src/main/resources/mapper/EventDeadMapper.xml"
+     }
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "id": "r1",
+    "from": {
+     "table": "t-call",
+     "column": "task_id"
+    },
+    "to": {
+     "table": "t-task",
+     "column": "id"
+    },
+    "label": "task_id → id",
+    "delta": "unchanged"
+   }
+  ]
+ },
+ "stats": {
+  "filesChanged": 216,
+  "additions": 19749,
+  "deletions": 657
+ }
+}

@@ -1,123 +1,206 @@
-# dreambt.codeup — Orca 里的云效 Codeup / Projex 控制台
+<div align="center">
 
-在 Orca 里查看与变更阿里云云效 Codeup MR、Projex 工作项的**纯插件**（不改 Orca 源码）。
+# orca-codeup
 
-> ⚠️ **EXPERIMENTAL**：基于 Orca pluginApi v1（官方标注 EXPERIMENTAL），Orca 升级可能破坏兼容。
-> 写操作直连生产 OpenAPI；T2 操作（评审通过/合并）有面板二次确认，但无撤销。
+**云效 Codeup / Projex 的 Orca 控制台与 CLI —— MR 评审、工作项流转、变更图，一处搞定**
+**An Orca console + CLI for Alibaba Cloud Codeup / Projex — review MRs, move work items, render change diagrams.**
 
-## 架构
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Node ≥18](https://img.shields.io/badge/node-%E2%89%A518-brightgreen?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Zero deps](https://img.shields.io/badge/dependencies-0-brightgreen)](cli.mjs)
+[![Orca plugin](https://img.shields.io/badge/orca-plugin-≥1.4.215-purple)](orca-plugin.json)
+[![Lens renderer](https://img.shields.io/badge/pr--lens-@coldtea%2Fpr--lens--cli-orange)](https://github.com/coldteadotai/pr-lens)
 
-```
-┌─ Orca 面板（panel.html）────────────┐   ┌─ 终端 ─────────────────────┐
-│ 控制台 + 输出区（表格/键值/⚠ 警告）    │   │ create-mr / diff 预览       │
-│ create-mr / diff 仍送终端执行         │   │ codeup auth（写 token）     │
-└──────┬──────────────────────────────┘   └──────┬─────────────────────┘
-       │ host.call(plugin.request)              │
-┌──────▼──────────────────────────────────────▼─▼────────────────────┐
-│ worker（main.mjs）：orca.panels.handle('cli.run'|'terminal.sendText')│
-│   读 ~/.orca-codeup/token（0600）→ 后台 spawn cli.mjs → 结果回面板    │
-└───────────────────────────────────────────────────────────────────┘
-```
+[特性](#-特性--features) · [截图](#-截图--screenshots) · [安装](#-安装--install) · [快速开始](#-快速开始--quick-start) · [变更图 lens](#-变更图-codeup-lens--change-diagrams) · [命令](#-命令--commands) · [环境变量](#环境变量) · [安全](#-安全--security) · [已知限制](#已知限制) · [English](README.en.md)
 
-- **面板 = 控制台 + 数据视图**：除「建 MR / diff 预览」（依赖终端 cwd 的 git）外，全部按钮后台执行、结果渲染在面板输出区（表格 / 键值 / 纯文本 + ⚠ 警告块）；写操作 4xx 降级提示原样带回。
-- **终端 = git 依赖入口 + bootstrap**：create-mr / diff 预览在终端跑；`codeup auth` 一次性写入 `~/.orca-codeup/token`（0600）。
-- **cwd 匹配（已知限制）**：worker 把 CLI 的 cwd 设为当前工作区路径（readContext 的 displayName/branch × workspace.list 的 path）。仅本机 worktree（hostId 为空）参与匹配；远程主机（WSL/SSH）的 path 不会用作本机 cwd。同名多 worktree 时优先 branch 命中，否则取第一个并在结果带 ⚠。匹配失败时 MR 命令需在弹层填 `--repo`。
+</div>
 
-## 前置条件
+---
 
-- Orca ≥ 1.4.215
-- 云效个人访问令牌（Codeup 读 + 写、Projex 工作项权限），在 `~/.zshrc`：
-  ```sh
-  export YUNXIAO_ACCESS_TOKEN=<你的令牌>
-  ```
-  （终端是插件的运行环境，令牌必须出现在终端 shell 的环境里）
+## ✨ 特性 / Features
 
-## 安装（dev 模式）
-
-1. Orca 设置 → Plugins → 开发者插件路径（devPluginPaths），添加本目录 `/Users/dreambt/sources/orca-codeup`。
-2. 重启 Orca，在插件列表启用 `dreambt.codeup`（接受权限提示：workspace:read / terminal:send / notifications:show）。
-3. ⌘J 运行 **Codeup: 重新部署 CLI**（写入 `~/.orca-codeup/bin/codeup`，用 Orca 自带 Node，无需安装 Node）。
-4. 终端跑一次 `codeup auth`（读 `$YUNXIAO_ACCESS_TOKEN`，写 `~/.orca-codeup/token` 0600；面板后台执行的凭据来源）。
-5. 打开 Codeup 面板，点「环境自检」确认 token / API 连通（结果在面板输出区）。
-
-## ⌘J 命令
-
-| 命令 | 效果 |
+| | |
 |---|---|
-| `codeup.mrs` | 在当前 worktree 的终端里跑 `codeup mrs` |
-| `codeup.workitems` | 工作项列表（需求+任务+缺陷） |
-| `codeup.claim` | 待认领清单：未指派需求/缺陷前 10 条（认领用 `codeup claim <编号>`） |
-| `codeup.deploy` | 重新部署 CLI wrapper |
+| **MR 全流程** | 列表（冲突 / 未解决评论 / 规模 / WIP 信号）· 详情 · 全量 diff · 建 MR · 评论（全局 / 行内）· 评审通过 · 合并（按仓库能力自动选型） |
+| **Projex 工作项** | 需求 / 任务 / 缺陷列表 · 详情 · 状态流转 · 一键认领 |
+| **变更图 `codeup lens`** | MR diff → 架构 / 数据流 / 数据模型三张图 → 自包含 HTML 报告；可发布到 `pr-lens/<id>` 分支并回帖到 MR |
+| **零依赖 CLI** | 纯 Node ≥18，只 import `node:*`；渲染器走子进程，不进依赖树 |
+| **Orca 面板** | 侧栏控制台，按钮后台执行、结果在面板内渲染（表格 / 键值 / ⚠ 警告）；T2 写操作二次确认 |
+| **写操作分层** | T1（建 MR / 评论 / 流转 / 认领）直接执行；T2（评审通过 / 合并）危险色确认 + fail-closed |
+| **离线降级** | 写操作 4xx 原样带回服务端报错 + 一键转网页（`codeup open mr <id>`） |
 
-## CLI（终端直用）
+## 📸 截图 / Screenshots
+
+<p align="center">
+  <img src="docs/assets/panel.png" alt="Orca 侧栏面板" width="280">
+  &nbsp;&nbsp;
+  <img src="docs/assets/lens-architecture.png" alt="变更图：架构" width="420">
+</p>
+<p align="center">
+  <img src="docs/assets/lens-dataflow.png" alt="变更图：数据流" width="420">
+  &nbsp;&nbsp;
+  <img src="docs/assets/lens-datamodel@2x.png" alt="变更图：数据模型" width="420">
+</p>
+
+> 图例：节点角标 `CHANGED / NEW` = diff 内变更；`unchanged` 节点 = 被牵连但未改的 blast radius。三张图来自同一份 `graph.json`，渲染器为 [pr-lens](https://github.com/coldteadotai/pr-lens)。
+
+## 🔧 安装 / Install
+
+### 前置
+
+- **Node ≥ 18**（CLI 独立运行；Orca 插件模式用 Orca 自带 Node，免装）
+- **Orca ≥ 1.4.215**（仅插件模式需要）
+- **云效个人访问令牌**（Codeup 读写 + Projex 工作项权限）→ [云效 → 个人设置 → 个人访问令牌](https://account-devops.aliyun.com/settings/personalAccessToken)
+- `git`（`mr --diff` / `lens` 需要本地 clone）；`lens --png` 需要 `rsvg-convert`
+
+### 方式 A：仅用 CLI（零依赖，推荐先试这个）
+
+```sh
+git clone https://github.com/wop-platform/orca-codeup.git
+export PATH="$PWD/orca-codeup:$PATH"        # 或把 cli.mjs 软链到 ~/.local/bin/codeup
+codeup selftest
+```
+
+### 方式 B：Orca 插件（侧栏面板 + ⌘J 命令）
+
+1. `git clone` 本仓到任意目录，Orca → 设置 → Plugins → 开发者插件路径，添加该目录。
+2. 重启 Orca，启用 `dreambt.codeup`（权限：workspace:read / terminal:send / notifications:show）。
+3. ⌘J → **Codeup: 重新部署 CLI**（写 `~/.orca-codeup/bin/codeup`，用 Orca 自带 Node）。
+4. 终端跑一次 `codeup auth`（读 `$YUNXIAO_ACCESS_TOKEN`，写 `~/.orca-codeup/token`，0600）。
+5. 打开 Codeup 面板 → 「环境自检」。
+
+> ⚠️ 基于 Orca pluginApi v1（官方标注 EXPERIMENTAL），Orca 升级可能破坏兼容。
+
+## 🚀 快速开始 / Quick start
+
+```sh
+export YUNXIAO_ACCESS_TOKEN=<你的令牌>
+codeup selftest                    # token / org / API 连通
+codeup mrs                         # 待合并 MR，带冲突 / 评论 / 规模信号
+codeup mr 24 --diff                # 详情 + 全量补丁（需在仓库 clone 内）
+codeup comment 24 --text 'LGTM'    # T1
+codeup workitems --category bug    # 缺陷列表
+codeup claim KFPT-58               # 认领：指派给自己 + 流转「处理中」
+```
+
+## 📊 变更图 `codeup lens` / Change diagrams
+
+把一次 MR 的 diff 画成**架构 / 数据流 / 数据模型**三张图，输出一份自包含 HTML（SVG 内联、无外链，可整份存档或发群）。
+
+```sh
+# 1) 最简：按 diff 目录聚合出架构图（无模型、无 key、diff 不出内网）
+codeup lens 24
+
+# 2) 带 --graph：三张图齐全（图文档由 agent 读 diff 生成，见 docs/design/0001-codeup-lens.md）
+codeup lens 24 --graph /tmp/graph-24.json --png
+
+# 3) 发布：提交到 pr-lens/24 分支 + 在 MR 发一条带 raw 链接的评论
+codeup lens 24 --graph /tmp/graph-24.json --publish
+
+# 跨仓 / 批量：<mrId>@<repo>，repo 为数字 id 或路径后缀；多 MR 额外生成 index.html
+codeup lens 24@gtsp-wop-callback 175@gtsp-wop-service
+```
+
+| 产物 | 路径 |
+|---|---|
+| 图文档 | `~/.orca-codeup/lens/<repoId>/<mrId>/graph.json`（`--out DIR` 可改） |
+| SVG / PNG | `.../render/*.svg`、`*@2x.png`（`--png`） |
+| HTML 报告 | `.../review.html`（多 MR 另有 `~/.orca-codeup/lens/index.html`） |
+
+**自检（falsifier）**：每个节点的 `files[].path` 必须落在 `git diff --name-only base...tip` 内，越界红字告警——图不能说假话。
+
+**图文档从哪来**（三选一，推荐 M1）：
+
+| 模式 | 做法 | 取舍 |
+|---|---|---|
+| **M1 会话内生成** | agent 读 diff 直接写 `graph.json`（schema 见下方） | diff 不出内网、零 key；需人在场 |
+| M2 CLI + 模型 | `pr-lens analyze --provider openai-compatible --base-url <内部网关>` | 无人值守；成本随 diff 线性涨 |
+| M3 纯静态 | 不传 `--graph`，按目录聚合 | 确定、免费；只有架构层 |
+
+`graph.json` 最小骨架（完整 schema 由 `pr-lens validate` 即时校验，未知 key 直接拒绝）：
+
+```json
+{
+  "schemaVersion": "0.3.1", "kind": "graph",
+  "title": "MR !24 回调幂等判重",
+  "lenses": ["architecture", "data-flow", "data-model"],
+  "provenance": { "repo": { "host": "codeup.aliyun.com", "owner": "gtsp/open-platform", "name": "gtsp-wop-callback" }, "base": { "sha": "…", "ref": "develop" }, "head": { "sha": "…", "ref": "feature/x" } },
+  "lanes": [{ "id": "l1", "label": "编排与消费" }],
+  "nodes": [{ "id": "n1", "label": "CallbackOrchestrator", "kind": "service", "lane": "l1", "delta": "modified", "files": [{ "path": "core/src/main/java/…/CallbackOrchestrator.java" }] }],
+  "edges": [{ "id": "e1", "from": "n1", "to": "n2", "kind": "call", "delta": "added" }],
+  "flows": [], "dataModel": {}
+}
+```
+
+关键字段：`node.delta = added|modified|removed|unchanged`（`unchanged` 用来标 blast radius）、`node.files[]`（回指 diff 行）、`edge.emphasis = hero|muted`（标主线）。完整示例：[docs/design/0001-codeup-lens.example-graph.json](docs/design/0001-codeup-lens.example-graph.json)。
+
+## 🧰 命令 / Commands
 
 ```
 codeup selftest                                  环境自检
-codeup repos                                     组织仓库列表（含归档标记）
-codeup mrs [--repo R] [--all]                    MR 列表（默认 open；--repo id|路径后缀；信号列：⚠冲突 · 💬未解决评论 · XS-XL 规模 · WIP）
-codeup mr <id> [--repo R] [--diff] [--json]      MR 详情（评审人✓/✗、规模与 ahead/behind、合并门槛、评论数、全描述）
-                                                 --diff 全量补丁渲染：提交列表 + 每文件增删统计 + 截断的补丁段落（本地 clone 免 API）
-codeup workitems [--category req|task|bug]       工作项
-codeup workitem <编号> [--space S] [--json]      工作项详情（描述含测试地址/步骤/期望、负责人、验证人、迭代、状态）
-codeup create-mr [--title T] [--source B] [--target B]   建 MR（源=当前分支，目标自动推导）
-codeup comment <id> --text '...'                 MR 评论；--file F --line N 同给=行内评论，--resolved true 标已解决
+codeup auth                                      把 $YUNXIAO_ACCESS_TOKEN 落盘 ~/.orca-codeup/token（0600）
+codeup repos                                     组织仓库列表
+codeup mrs [--repo R] [--all]                    MR 列表（默认 open）
+codeup mr <id> [--repo R] [--diff] [--json]      MR 详情；--diff 全量补丁（本地 clone 免 API）
+codeup create-mr [--title T] [--source B] [--target B]   建 MR（源=当前分支）
+codeup comment <id> --text '...' [--file F --line N]     评论；--file+--line=行内
 codeup approve <id> [--note '...']               评审通过（T2）
-codeup merge <id> [--type ff-only|no-fast-forward|squash|rebase]  合并（T2；缺省按仓库能力自动选）
-codeup transition <编号> --status <状态名|id>      工作项流转（编号如 KFPT-206）
-codeup claim <编号> [--status <id|名>] [--space S]   认领工作项：指派给自己 + 流转「处理中」（T1）
-codeup claim [--space S] [--json]                    待认领：未指派需求/缺陷前 10 条
+codeup merge <id> [--type ff-only|no-fast-forward|squash|rebase]   合并（T2）
 codeup open mr <id>                              浏览器打开 MR
+codeup workitems [--category req|task|bug]       工作项列表
+codeup workitem <编号> [--json]                  工作项详情
+codeup transition <编号> --status <id|名>         工作项流转（T1）
+codeup claim <编号>                              认领（T1）
+codeup claim                                     待认领：未指派需求/缺陷前 10 条
+codeup lens <id>[@repo]… [--graph G] [--out DIR] [--dir D] [--png] [--publish]   变更图
 ```
 
-## 写操作分层
+> `<id>` 是 MR 的本地序号（URL 里 `/change/24` 的 24），不是全局 id。跨仓用 `<id>@<repo>` 或 `--repo <数字id|路径后缀>`。
 
-| 层 | 操作 | 面板行为 | 已验证（真写） |
-|---|---|---|---|
-| T1 | 建 MR / 评论 / 工作项流转 / 认领 | 表单弹层 → 直接执行 | ✅ wop-java-showcase MR !2 全流程；认领见验证记录 |
-| T2 | 评审通过 / 合并 | 危险色确认弹层 → 执行 | ✅ approve + ff-only 合并，master SHA 前进 |
+## 环境变量
 
-## 降级矩阵（写操作 4xx 时）
+| 变量 | 必填 | 说明 |
+|---|---|---|
+| `YUNXIAO_ACCESS_TOKEN` | ✅ | 云效个人访问令牌 |
+| `CODEUP_ORG` | | 组织 id（默认内置；他组织必设） |
+| `CODEUP_SPACE` | | Projex 项目 space id |
+| `CODEUP_API_BASE` | | API 域（测试桩用） |
+| `CODEUP_LENS_ROOTS` | | lens 自动找 clone 的根目录，冒号分隔，默认 `~/sources` |
+| `CODEUP_PR_LENS_BIN` | | 预装的 `pr-lens` 可执行路径；缺省 `npx --yes @coldtea/pr-lens-cli`（首次联网） |
 
-| 场景 | CLI 行为 |
-|---|---|
-| 401 / 403（非策略） | 打印「token 无权限或已过期；建议网页操作」 |
-| 403 策略拒绝（如仓库不支持该合并方式） | 打印服务端 errorDescription + 网页降级提示 |
-| 400 参数枚举错误 | 打印服务端报错（会点名缺字段/合法值）+ `codeup open mr <id>` |
-| MR diff 拉取失败 | 提示网页查看 diff |
+## 🔒 安全 / Security
 
-## 已验证的 API 契约（维护备忘）
-
-- 列表分页被服务端钳到 **20/页**（`pageSize` 传 100 也回 20），必须按 20 翻页。
-- MR 列表用 `state`（字符串），详情用 `status`；时间：列表 ISO 字符串（`updatedAt`），详情 `createTime/updateTime`。
-- MR 网页链接：详情 `detailUrl`（`webUrl` 是仓库首页）。
-- 评论：`comment_type` 仅 `GLOBAL_COMMENT` / `INLINE_COMMENT`，必须显式 `resolved` 布尔（根评论必填，回复可省）。行内评论需 `file_path`（无前导 `/`）+ `line_number` + `patchset_biz_id`/`to_patchset_biz_id`（最新 `MERGE_SOURCE`）+ `from_patchset_biz_id`（`MERGE_TARGET` Base），版本 id 取 `GET .../changeRequests/{localId}/diffs/patches`；新 API 无评论列表/更新接口，回复用 `parent_comment_biz_id`。
-- 合并：`merge_type` 为 kebab-case（`ff-only`/`no-fast-forward`/`squash`/`rebase`），仓库设置决定可用集合（FF-only 仓库传其他值报 403 策略拒绝）；缺省自动预读仓库能力选型，**预读失败不猜默认**（T2 fail-closed），要求显式 `--type` 或转网页。
-- 工作项：PUT 路径用 **hex id**（`serialNumber` 需反查）；`status` 是 `{name, id}` 对象；**状态机单向**（如 已修复→待确认 400 非法，改错可能回不去）；写后立即读 `workitems:search` 有索引延迟，回读用详情 GET。
-- 组织仓库列表无 `defaultBranch` 字段；建 MR 的目标分支用 `git symbolic-ref origin/HEAD` 推导，失败兜底 `master`。
+- 令牌只走 `x-yunxiao-token` 头；`codeup auth` 落盘 `~/.orca-codeup/token` 权限 0600，worker 只读、面板零接触（[ADR-0001](docs/adr/0001-panel-dashboard-data-channel.md)）。
+- T2 操作（评审通过 / 合并）：面板二次确认；CLI 缺省按仓库能力自动选合并方式，**预读失败不猜默认**（fail-closed），要求显式 `--type` 或转网页。
+- `lens` 不把 diff 发给任何模型供应商：M1 / M3 全程本地；只有你显式选 M2 才会出网。
+- 渲染器 `@coldtea/pr-lens-cli` 为 MIT 开源、纯本地渲染；输出 SVG 无 script、无外链。
 
 ## 已知限制
 
-- MR/仓库列表深分页窗口：MR 最多 10 页（200 条）、仓库 15 页（300 条）。
-- 工作项只在默认 space（`302fbeb6bcbbcc2231f90c4307`，可用 `--space`/`CODEUP_SPACE` 覆盖）。
-- 面板上下文：点开面板时读一次；终端下拉 **4 秒静默轮询 + 聚焦时自动重读**（新开终端无需重载面板），刷新按钮常开；数据都在终端里看。
-- Orca「任务」模块无法由插件贡献：宿主 `TaskProvider` 是封闭联合（github/gitlab/linear/jira），manifest `contributes` 无 tasks 类型，v1 无对应 API —— Codeup 入口 = 侧栏面板 + ⌘J 四命令（自动认领走 `codeup claim`：面板「认领工作项…」按钮 / ⌘J「认领工作项」/ 终端直用）。
-- `--diff` 需要在对应仓库的本地 clone 里执行。
-- 开发模式编辑传播（2026-09-29 实证修正）：dev 目录已注册在 设置 → 插件 → 开发，运行时直接执行 dev 目录代码；宿主 `PluginDevWatcher` 对 dev 目录任何文件事件 300ms 防抖后自动触发与「刷新」按钮相同的 `pluginService.refresh()` —— **内容编辑即时生效，无需手动刷新**。consent 指纹只由 capabilities 与 main 构成（本插件无 keybindings/vmRecipes/agents 贡献，内容不参与指纹），仅当增删能力或增删 main 时才需重新授权；`plugins/dreambt.codeup/<hash>/` 的 staged 安装目录在 dev 轨下是休眠残迹，无需重新 stage。
+- 基于 Orca pluginApi v1（EXPERIMENTAL）；面板能力受宿主版本影响。
+- 列表深分页窗口：MR 最多 200 条、仓库 300 条。
+- 工作项只在单个 space（`--space` / `CODEUP_SPACE`）。
+- `mr --diff` 与 `lens` 需要对应仓库的本地 clone。
+- 已合并 MR 的 `lens`：目标分支已含该提交，diff 为空，会直接报错；请用 `--graph` 指向合入前保存的图文档。
+- Orca「任务」模块无法由插件贡献（宿主 provider 为封闭联合），Codeup 入口 = 侧栏面板 + ⌘J 命令 + CLI。
 
-## 升级路径
+## 📁 仓库结构
 
-当前「面板控制台 + 终端数据视图」是 Orca pluginApi v1 约束下的形态（面板无数据通道）。若 Orca 未来开放以下任一能力，可升级为面板内数据渲染：
+```
+cli.mjs            CLI（纯 Node，零依赖）—— 所有数据面逻辑
+main.mjs           Orca 插件 worker：部署 CLI wrapper、注册 cli.run 通道、⌘J 命令
+panel.html         Orca 侧栏面板
+orca-plugin.json   Orca 插件清单
+docs/adr/          架构决策记录
+docs/design/       设计文档（lens 数据契约、发布层选型、示例图文档）
+```
 
-1. 面板可读 storage / worker→panel 主动推送 → 表格进面板；
-2. secrets API → token 由宿主保管，摆脱终端环境变量依赖。
+## 🤝 贡献 / Contributing
 
-届时 CLI 保留为终端直用工具，面板换数据源即可。
+- 提交遵循 [Conventional Commits](https://www.conventionalcommits.org/)；中文正文可。
+- `cli.mjs` 必须保持零依赖（只 `node:*`）；新命令同步更新 `USAGE` 与本 README。
+- 改 `lens` 相关行为时同步 `docs/design/0001-codeup-lens.md`。
 
-## 验证记录（2026-09-29）
+## License
 
-- 五类写端点真写全通（wop-java-showcase MR !2：建→评→审→并，master `68bf7a5`→`113a276`，测试分支已删、仓库可重新归档）。
-- 工作项流转真写：KFPT-206 待确认→已修复（PUT 204 + 详情回读确认）；回退被状态机拒绝，属 API 单向性。
-- 分页修复后全量：300 仓库、200 MR（均触及页上限）。
-- 复盘：真写合并会真实推进目标分支且不可回退（本次为 showcase 仓库 + ff-only 快进，提交消息自明，保留不回滚）。今后重跑真写验证请用「一次性源分支 + 一次性目标分支」（建两个临时分支 → MR → 评论 → 评审 → 合并 → 双删），目标分支零残留、不惊动观察者。
-- 面板 380px 布局实测（iframe 强制宽度 + DOM 溢出审计）：零横向溢出（DOCW=380 OVER=[]）；T2 弹层与 diff 预览按钮完整可读；终端下拉 label「终端 N · <id>」与选中保持经 mock 桥截图验证，4 秒轮询拾取新开终端（OPTIONS 3→4）经虚拟时钟验证。MR 富详情（!39）与工作项详情（KFPT-206）CLI 真调通过；renderDiff 离线 11 断言全过。
-- 认领命令（v0.3.0，2026-09-29）：`GET /oapi/v1/platform/user` 活体验证（返回 hex id + name，无 displayName）；browse 模式真调 Projex 搜索（默认空间近 30 条无未指派项，空列表为有效结果）；面板「认领工作项…」弹层经 headless Chrome mock 桥 harness 端到端通过（SENT=OK：命令串含 `codeup claim KFPT-208`，TERMS=1，弹层点击后复位，OVER=[]；380px 无横向溢出由 `.row` flex-wrap + 按钮 `min-width:min-content` 结构性保证）。真写认领待首个目标后补记。
+[MIT](LICENSE) © dreambt

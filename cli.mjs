@@ -9,7 +9,8 @@
 // 降级：任何写操作 4xx → 打印错误 + 建议转网页（codeup open mr <id>）。
 
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -882,6 +883,446 @@ async function cmdSelftest() {
   }
 }
 
+// ---------- lens：MR 变更 → 图文档 → SVG → 本地 HTML（--publish 走 A 方案：分支 + raw 链接） ----------
+
+const LENS_MAX_NODES = 40
+const LENS_LABEL = { architecture: '架构', 'data-flow': '数据流', 'data-model': '数据模型' }
+const LENS_NODE_TYPES = new Set(['service', 'app', 'module', 'function', 'route', 'job', 'queue', 'datastore', 'cache', 'external', 'ui', 'config', 'test', 'package', 'other'])
+
+const escHtml = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]))
+
+function gitOk(args, cwd) {
+  try {
+    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 })
+  } catch (e) {
+    throw new Error(`git ${args.join(' ')} 失败：${String(e.stderr || e.message).trim().split('\n')[0]}`)
+  }
+}
+
+// 图节点按「变更落点」聚合：每个目录一个节点，files[] 全部来自真实 diff，不猜调用关系。
+function lensGraphFromDiff({ repo, m, base, baseRef, tip, tipRef, dir, title }) {
+  const nsLines = gitOk(['diff', '--name-status', `${base}...${tip}`], dir).split('\n').filter(Boolean)
+  const files = []
+  for (const line of nsLines) {
+    const cols = line.split('\t')
+    const st = cols[0][0]
+    const path = cols[cols.length - 1]
+    files.push({ path, status: st === 'A' ? 'added' : st === 'D' ? 'removed' : 'modified' })
+  }
+  const churn = new Map()
+  for (const line of gitOk(['diff', '--numstat', `${base}...${tip}`], dir).split('\n').filter(Boolean)) {
+    const [a, d, ...p] = line.split('\t')
+    churn.set(p.join('\t'), { a: /^\d+$/.test(a) ? Number(a) : 0, d: /^\d+$/.test(d) ? Number(d) : 0 })
+  }
+  const totals = files.reduce((s, f) => {
+    const ch = churn.get(f.path) || { a: 0, d: 0 }
+    return { a: s.a + ch.a, d: s.d + ch.d }
+  }, { a: 0, d: 0 })
+
+  // 聚合粒度 = 架构单元：java 取「模块/源码集/首层包」（application、domain、infrastructure…），
+  // 其余取文件所在目录。叶子目录聚合会得到 40 个同前缀节点（图太密、读不出结构）。
+  const unitOf = (path) => {
+    const java = path.match(/^(.*?)\/src\/(main|test)\/java\/(?:com\/wanlianyida\/)?([^/]+)\//)
+    if (java) return `${java[1]}|${java[2]}|${java[3]}`
+    return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '(root)'
+  }
+  const byDir = new Map()
+  for (const f of files) {
+    const dirOf = unitOf(f.path)
+    if (!byDir.has(dirOf)) byDir.set(dirOf, { files: [], added: 0, modified: 0, removed: 0, a: 0, d: 0 })
+    const g = byDir.get(dirOf)
+    g.files.push(f.path)
+    g[f.status]++
+    const ch = churn.get(f.path) || { a: 0, d: 0 }
+    g.a += ch.a
+    g.d += ch.d
+  }
+  const ranked = [...byDir.entries()].sort((x, y) => (y[1].a + y[1].d) - (x[1].a + x[1].d))
+  const kept = ranked.slice(0, LENS_MAX_NODES)
+  const rest = ranked.slice(LENS_MAX_NODES)
+
+  const laneOf = (p) => {
+    if (p.includes('|')) return p.split('|')[0]
+    return p.includes('/') ? p.split('/')[0] : '(root)'
+  }
+  const laneIds = new Map()
+  const laneId = (label) => {
+    if (!laneIds.has(label)) laneIds.set(label, `lane-${laneIds.size + 1}`)
+    return laneIds.get(label)
+  }
+  // id 必须唯一：只截断会撞（同前缀深目录），用序号后缀
+  const nodeId = (p, i) => `n${i}-` + (p.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'root')
+  // 标签要点：长路径前 20 字符完全相同 → 图上全是 gtsp-wop-callback-cor…，等于无标签。
+  const baseLabel = (p) => {
+    const java = p.match(/^(.*?)\|(main|test)\|(.+)$/)
+    if (java) return (java[2] === 'test' ? 'test·' : '') + java[3]
+    const seg = p.split('/').filter(Boolean)
+    return seg.length <= 2 ? seg.join('/') : seg.slice(-2).join('/')
+  }
+  const labels = new Map()
+  for (const [p] of kept) {
+    let label = baseLabel(p)
+    const seg = p.split(/[/|]/).filter(Boolean)
+    for (let n = 3; n <= seg.length && [...labels.values()].includes(label); n++) label = seg.slice(-n).join('/')
+    if ([...labels.values()].includes(label)) label = p
+    labels.set(p, label)
+  }
+  const kindOf = (p) => {
+    if (p.includes('|test|')) return 'test'
+    if (p.includes('|main|')) return 'module'
+    if (/(^|\/)(resources|config|\.lefthook)\//.test(p) || /\.(ya?ml|json|env|toml|properties)$/.test(p)) return 'config'
+    if (/(^|\/)(web|ui|frontend|pages|components)\//.test(p)) return 'ui'
+    return 'module'
+  }
+
+  const nodes = kept.map(([p, g], i) => {
+    const delta = g.added && !g.modified && !g.removed ? 'added' : g.removed && !g.added && !g.modified ? 'removed' : 'modified'
+    return {
+      id: nodeId(p, i),
+      label: labels.get(p) || p,
+      kind: kindOf(p),
+      lane: laneId(laneOf(p)),
+      delta,
+      summary: `${g.files.length} 文件 · +${g.a}/-${g.d}`,
+      files: g.files.slice(0, 64).map((path) => ({ path }))
+    }
+  })
+  if (rest.length) {
+    const restFiles = rest.flatMap(([, g]) => g.files)
+    nodes.push({
+      id: 'n-rest',
+      label: `其余 ${rest.length} 个目录`,
+      kind: 'other',
+      lane: laneId('(root)'),
+      delta: 'modified',
+      summary: `${restFiles.length} 文件`,
+      files: restFiles.slice(0, 64).map((path) => ({ path }))
+    })
+  }
+
+  return {
+    schemaVersion: '0.3.1',
+    kind: 'graph',
+    generatedAt: new Date().toISOString(),
+    title: title || `!${mrLocalId(m)} 变更落点`,
+    summary: `${files.length} 文件 · +${totals.a}/-${totals.d}（架构视角：按目录聚合，边未推断）`,
+    lenses: ['architecture'],
+    provenance: {
+      repo: { owner: String(repo.pathWithNamespace || '').split('/')[0] || ORG, name: mrRepoShort(m) || String(repo.pathWithNamespace || ''), host: 'codeup.aliyun.com' },
+      base: { sha: base, ref: baseRef },
+      head: { sha: tip, ref: tipRef },
+      generator: { name: 'codeup lens', version: '0.5.0' }
+    },
+    lanes: [...laneIds.entries()].map(([label, id]) => ({ id, label })),
+    nodes,
+    edges: [],
+    flows: [],
+    stats: { filesChanged: files.length, additions: totals.a, deletions: totals.d }
+  }
+}
+
+function prLensRun(args, cwd, { quiet = false } = {}) {
+  const bin = process.env.CODEUP_PR_LENS_BIN
+  const [cmd, ...rest] = bin ? [bin, ...args] : ['npx', '--yes', '@coldtea/pr-lens-cli', ...args]
+  try {
+    return execFileSync(cmd, rest, { cwd, encoding: 'utf8', stdio: ['ignore', quiet ? 'pipe' : 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 })
+  } catch (e) {
+    const msg = String(e.stderr || e.stdout || e.message).trim()
+    throw new Error(`pr-lens ${args[0]} 失败：${msg.split('\n').filter(Boolean).slice(-3).join(' / ')}`)
+  }
+}
+
+// lens 支持多 spec：<mrId> 或 <mrId>@<repo>（repo 为数字 id 或路径后缀），跨仓时自动发现本地 clone
+function parseLensSpecs(positionals, defaultRepo) {
+  const specs = []
+  for (const p of positionals) {
+    const at = p.indexOf('@')
+    if (at > 0) specs.push({ localId: p.slice(0, at), repoSpec: p.slice(at + 1) })
+    else specs.push({ localId: p, repoSpec: defaultRepo })
+  }
+  return specs
+}
+
+// --graph 兼容两种形态：单个文件路径；批量时 ID=路径,ID=路径（只取当前 MR 对应那份）
+function graphFor(localId, flags) {
+  const g = flags.graph
+  if (!g) return null
+  const parts = String(g).split(',').map((s) => s.trim()).filter(Boolean)
+  if (parts.length === 1 && !parts[0].includes('=')) return parts[0]
+  for (const p of parts) {
+    const i = p.indexOf('=')
+    if (i > 0 && p.slice(0, i) === String(localId)) return p.slice(i + 1)
+  }
+  return null
+}
+
+// 按 origin 后缀在 CODEUP_LENS_ROOTS（冒号分隔，默认 ~/sources）下找本地 clone，浅扫 3 层
+function findCloneByOrigin(fullPath, repoPath) {
+  const roots = String(process.env.CODEUP_LENS_ROOTS || join(homedir(), 'sources')).split(':').filter(Boolean)
+  const suffix = `/${repoPath}`.replace(/\.git$/, '')
+  for (const root of roots) {
+    let frontier = [root]
+    for (let depth = 0; depth < 3 && frontier.length; depth++) {
+      const next = []
+      for (const d of frontier) {
+        let entries
+        try { entries = readdirSync(d, { withFileTypes: true }) } catch { continue }
+        for (const e of entries) {
+          if (!e.isDirectory() || e.name.startsWith('.') || e.name === 'node_modules' || e.name === 'target') continue
+          const child = join(d, e.name)
+          if (!existsSync(join(child, '.git'))) { next.push(child); continue }
+          const origin = git(['remote', 'get-url', 'origin'], child)
+          if (origin && String(origin).replace(/\.git$/, '').endsWith(suffix)) return child
+        }
+      }
+      frontier = next
+    }
+  }
+  return null
+}
+
+async function lensCloneDir(repo, m, flags) {
+  const repoPath = String(
+    pick(m, 'targetProjectPathWithNamespace', 'target_project_path_with_namespace') ||
+    pick(repo, 'pathWithNamespace', 'path_with_namespace') || ''
+  ).replace(new RegExp(`^${ORG}/`), '')
+  const fullPath = `${ORG}/${repoPath}`
+  if (flags.dir) {
+    const dir = String(flags.dir)
+    const origin = git(['remote', 'get-url', 'origin'], dir)
+    if (!origin || !String(origin).replace(/\.git$/, '').endsWith(`/${repoPath}`)) {
+      throw new Error(`--dir ${dir} 的 origin 不是 ${fullPath}`)
+    }
+    return dir
+  }
+  const suffix = cwdRepoSuffix()
+  if (suffix && (fullPath === suffix || fullPath.endsWith('/' + suffix))) return process.cwd()
+  const found = findCloneByOrigin(fullPath, repoPath)
+  if (found) return found
+  throw new Error(`找不到 ${fullPath} 的本地 clone：在 clone 内执行，或 --dir 指定，或设 CODEUP_LENS_ROOTS（默认 ~/sources）`)
+}
+
+async function cmdLens(positionals, flags) {
+  if (!positionals.length) {
+    throw new Error('用法：codeup lens <mrId>[@repo]… [--repo R] [--graph G|ID=G,…] [--out DIR] [--dir D] [--png] [--publish]')
+  }
+  const specs = parseLensSpecs(positionals, flags.repo)
+  const results = []
+  for (const s of specs) {
+    const repo = await resolveRepo(s.repoSpec)
+    const d = await api('GET', `/oapi/v1/codeup/organizations/${ORG}/repositories/${repo.id}/changeRequests/${s.localId}`)
+    const m = (d && typeof d === 'object' && !Array.isArray(d)) ? d : (asList(d)[0] || {})
+    const dir = await lensCloneDir(repo, m, flags)
+    if (dir !== process.cwd()) console.log(c(E.dim, `  （!${s.localId} clone：${dir}）`))
+    results.push(await lensOne({ localId: s.localId, repo, m, dir, flags }))
+  }
+  if (results.length > 1) {
+    const indexFile = join(homedir(), '.orca-codeup', 'lens', 'index.html')
+    await writeFile(indexFile, renderLensPage(results))
+    console.log(c(E.bold, `✓ 汇总 ${results.length} 个 MR → ${indexFile}`))
+  }
+}
+
+async function lensOne({ localId, repo, m, dir, flags }) {
+  const targetBranch = pick(m, 'targetBranch', 'toBranch')
+  const sourceBranch = pick(m, 'sourceBranch', 'fromBranch')
+  const fetched = git(['fetch', '-q', 'origin', `refs/changes/${localId}/head:refs/orca-codeup/mr-${localId}`], dir)
+  if (fetched === null) throw new Error(`git fetch refs/changes/${localId}/head 失败（无权限或分支已删）`)
+  const tip = String(git(['rev-parse', 'refs/orca-codeup/mr-' + localId], dir) || '')
+  const base = String(git(['rev-parse', 'origin/' + targetBranch], dir) || '')
+  if (!tip || !base) throw new Error(`解析基线失败：base=origin/${targetBranch} tip=refs/orca-codeup/mr-${localId}`)
+
+  const outDir = flags.out ? String(flags.out) : join(homedir(), '.orca-codeup', 'lens', String(repo.id), String(localId))
+  await mkdir(outDir, { recursive: true })
+
+  // 图文档：--graph 用外部（M1，可含 flows / dataModel），否则按真实 diff 生成架构视图（M3）
+  let graph
+  let graphSource
+  const externalGraph = graphFor(localId, flags)
+  if (externalGraph) {
+    graph = JSON.parse(await readFile(externalGraph, 'utf8'))
+    graphSource = externalGraph
+  } else {
+    graph = lensGraphFromDiff({ repo, m, base, baseRef: targetBranch, tip, tipRef: sourceBranch, dir, title: pick(m, 'title', 'name') })
+    graphSource = 'diff'
+  }
+  if (!graph.provenance) throw new Error('图文档缺 provenance（repo/base/head 必填）')
+  // 已合并 MR：tip 已在 origin/<target> 里，diff 为空，图文档必然非法（lanes/nodes 为空）——提前给出可行动的错误，而不是让渲染器报 INVALID_DOCUMENT
+  if (!(graph.nodes || []).length) {
+    throw new Error(`!${localId} 相对 origin/${targetBranch} 无变更（MR 已合并或目标分支已包含该提交）；已合并 MR 请用 --graph 指向合入前的图文档`)
+  }
+  const graphFile = join(outDir, 'graph.json')
+  await writeFile(graphFile, JSON.stringify(graph, null, 2))
+
+  const renderOut = join(outDir, 'render')
+  await mkdir(renderOut, { recursive: true })
+  prLensRun(['render', graphFile, '-o', renderOut, '--theme', 'neutral', '--no-config'], dir)
+  const manifest = JSON.parse(await readFile(join(renderOut, 'manifest.json'), 'utf8'))
+  const assets = manifest.assets || []
+  if (!assets.length) throw new Error('pr-lens 未产出任何图（lenses 为空？）')
+
+  // 自检（falsifier：图说假话）——节点 files[] 必须落在真实 diff 文件集内
+  const diffSet = new Set(
+    gitOk(['diff', '--name-only', `${base}...${tip}`], dir).split('\n').filter(Boolean)
+  )
+  const strayFiles = []
+  for (const n of graph.nodes || []) {
+    for (const f of n.files || []) if (f.path && !diffSet.has(f.path)) strayFiles.push(`${n.label}: ${f.path}`)
+  }
+
+  // PNG（可选）：中立主题 SVG → rsvg-convert -z 2
+  const pngs = []
+  if (flags.png) {
+    for (const a of assets) {
+      if (!String(a.mediaType || '').includes('svg')) continue
+      const src = join(renderOut, a.path)
+      const dst = src.replace(/\.svg$/, '@2x.png')
+      try {
+        execFileSync('rsvg-convert', ['-z', '2', src, '-o', dst], { stdio: ['ignore', 'pipe', 'pipe'] })
+        pngs.push({ svg: a.path, png: dst })
+      } catch {
+        console.log(c(E.yellow, `  rsvg-convert 不可用，跳过 PNG（${a.path}）`))
+      }
+    }
+  }
+
+  const htmlFile = join(outDir, 'review.html')
+  const result = { repo, m, localId, outDir, graphFile, renderOut, diffSet, strayFiles, graphSource, base, tip, targetBranch, sourceBranch, manifest, graph, assets, pngs, htmlFile }
+  await writeFile(htmlFile, renderLensPage([result]))
+
+  console.log(c(E.bold, `✓ lens !${localId} ${pick(m, 'title', 'name') || ''}`))
+  console.log(`  图文档   ${graphFile}${graphSource === 'diff' ? c(E.dim, '（按 diff 目录聚合；要数据流/数据模型请用 --graph）') : ''}`)
+  console.log(`  图       ${assets.length} 张 · ${assets.map((a) => a.path).join(', ')}`)
+  if (pngs.length) console.log(`  PNG      ${pngs.map((p) => p.png).join(', ')}`)
+  console.log(`  报告     ${htmlFile}`)
+  console.log(
+    strayFiles.length
+      ? c(E.red, `  自检     ✗ ${strayFiles.length} 个节点文件不在 diff 内（图说假话）：${strayFiles.slice(0, 3).join('；')}`)
+      : c(E.green, `  自检     ✓ 节点文件全部落在真实 diff（${diffSet.size} 个文件）`)
+  )
+
+  if (flags.publish) {
+    const published = await publishLens({ repo, m, localId, dir, graphFile, renderOut, assets, htmlFile, pngs, targetBranch })
+    console.log(c(E.green, `✓ 已发布到分支 ${published.branch}`))
+    for (const u of published.urls) console.log(`  ${u}`)
+    if (published.commentId) console.log(c(E.dim, `  评论 ${published.commentId}；撤销：codeup uncomment ${localId} ${published.commentId}`))
+  } else {
+    console.log(c(E.dim, `  发布：codeup lens ${localId} --publish（提交到 pr-lens/${localId} 分支并发纯文本评论）`))
+  }
+  return result
+}
+
+// A 方案：把图提交到专用分支 pr-lens/<id>，评论里给 raw 链接。
+// 未在本会话实测（会写仓库）；两处未验证契约已在 docs/design/0001-codeup-lens.md 标注。
+async function publishLens({ repo, m, localId, dir, graphFile, renderOut, assets, htmlFile, pngs, targetBranch }) {
+  const branch = `pr-lens/${localId}`
+  const baseUrl = `/oapi/v1/codeup/organizations/${ORG}/repositories/${repo.id}`
+  const headSha = String(git(['rev-parse', `refs/orca-codeup/mr-${localId}`], dir) || '')
+  // Codeup CreateBranch 收 query 参数（body 形态 400：Required request parameter 'branch'）
+  const branchQuery = `branch=${encodeURIComponent(branch)}&ref=${encodeURIComponent(headSha || targetBranch)}`
+  await api('POST', `${baseUrl}/branches?${branchQuery}`)
+
+  const repoPath = pick(repo, 'pathWithNamespace', 'path_with_namespace') || ''
+  const dirPrefix = `docs/lens/${localId}`
+  const uploads = []
+  for (const a of assets) {
+    uploads.push({ local: join(renderOut, a.path), remote: `${dirPrefix}/${a.path}` })
+  }
+  for (const p of pngs) uploads.push({ local: p.png, remote: `${dirPrefix}/${p.png.split('/').pop()}` })
+  uploads.push({ local: graphFile, remote: `${dirPrefix}/graph.json` })
+  uploads.push({ local: htmlFile, remote: `${dirPrefix}/review.html` })
+
+  const urls = []
+  for (const u of uploads) {
+    const content = (await readFile(u.local)).toString('base64')
+    await api('POST', `${baseUrl}/files`, {
+      branch: branch,
+      commitMessage: `docs(lens): !${localId} 变更图（codeup lens）`,
+      content,
+      encoding: 'base64',
+      filePath: u.remote
+    })
+    urls.push(`https://codeup.aliyun.com/${repoPath}/raw/${branch}/${u.remote}`)
+  }
+
+  const text = [
+    `## 变更图（codeup lens）`,
+    ``,
+    `基线 ${targetBranch}..${pick(m, 'sourceBranch', 'fromBranch')}，架构 / 数据流 / 数据模型图见下（点开 raw 链接看图）：`,
+    ...urls.map((u) => `- ${u}`),
+    ``,
+    `_由 codeup lens 生成；图文档 ${dirPrefix}/graph.json_`
+  ].join('\n')
+  const res = await api('POST', `${baseUrl}/changeRequests/${localId}/comments`, { comment_type: 'GLOBAL_COMMENT', content: text, resolved: false })
+  return { branch, urls, commentId: pick(res, 'comment_biz_id', 'commentBizId') || '' }
+}
+
+function lensSectionHtml(r) {
+  const { m, repo, graph, manifest, renderOut, diffSet, strayFiles, graphSource, base, tip, targetBranch, sourceBranch } = r
+  // 内联 SVG：report 单文件可传播（评审者可整份存档），不依赖 render/ 目录
+  const svgs = []
+  for (const a of manifest.assets || []) {
+    if (!String(a.mediaType || '').includes('svg')) continue
+    let body = ''
+    try {
+      body = readFileSync(join(renderOut, a.path), 'utf8').replace(/^<\?xml[^>]*\?>\s*/, '')
+    } catch {
+      body = `<p class="dim">读取 ${escHtml(a.path)} 失败</p>`
+    }
+    svgs.push({ asset: a, body })
+  }
+  const fileRows = [...diffSet].slice(0, 200).map((p) => `<tr><td class="mono">${escHtml(p)}</td></tr>`).join('')
+  const nodeRows = (graph.nodes || []).map((n) => `<tr><td class="mono">${escHtml(n.label)}</td><td>${escHtml(n.delta)}</td><td>${(n.files || []).length}</td><td>${escHtml(n.summary || '')}</td></tr>`).join('')
+  const stats = graph.stats || {}
+  return `<section id="mr-${escHtml(String(r.repo.id))}-${escHtml(String(mrLocalId(m)))}">
+<h1>!${escHtml(mrLocalId(m))} ${escHtml(pick(m, 'title', 'name') || '')}</h1>
+<p class="dim">codeup lens 生成于 ${escHtml(graph.generatedAt || '')} · 图文档来源 ${escHtml(graphSource)} · 渲染器 ${escHtml(manifest.renderer?.name || '')} ${escHtml(manifest.renderer?.version || '')}</p>
+<dl class="meta">
+<dt>仓库</dt><dd>${escHtml(pick(repo, 'pathWithNamespace', 'path_with_namespace') || '')}</dd>
+<dt>分支</dt><dd>${escHtml(sourceBranch || '-')} → ${escHtml(targetBranch || '-')}</dd>
+<dt>基线</dt><dd class="mono">${escHtml(String(base).slice(0, 10))}</dd>
+<dt>变更头</dt><dd class="mono">${escHtml(String(tip).slice(0, 10))}</dd>
+<dt>规模</dt><dd>${stats.filesChanged ?? diffSet.size} 文件 · <span class="pass">+${stats.additions ?? 0}</span> / <span class="fail">-${stats.deletions ?? 0}</span></dd>
+</dl>
+<h2>图（${svgs.length} 张）</h2>
+${svgs.map(({ asset, body }) => `<div class="fig"><div class="cap">${escHtml(LENS_LABEL[asset.lens] || asset.lens || asset.id)}</div>${body || `<p class="dim">${escHtml(asset.id)} 无内容</p>`}</div>`).join('\n') || '<p class="dim">无图</p>'}
+<h2>自检：图是否落在真实 diff</h2>
+<p class="${strayFiles.length ? 'fail' : 'pass'}">${strayFiles.length ? `✗ ${strayFiles.length} 个节点文件不在 diff 内：${escHtml(strayFiles.slice(0, 5).join('；'))}` : `✓ ${(graph.nodes || []).reduce((s, n) => s + (n.files || []).length, 0)} 个节点文件引用全部存在于 ${diffSet.size} 个 diff 文件之内`}</p>
+<h2>节点（${(graph.nodes || []).length}）</h2>
+<table><thead><tr><th>目录</th><th>delta</th><th>文件</th><th>摘要</th></tr></thead><tbody>${nodeRows || '<tr><td colspan="4" class="dim">无</td></tr>'}</tbody></table>
+<h2>变更文件（${diffSet.size}${diffSet.size > 200 ? '，显示前 200' : ''}）</h2>
+<table><tbody>${fileRows}</tbody></table>
+${graphSource === 'diff' ? '<p class="dim">结构图由 codeup lens 从真实 diff 聚合（架构单元级，边未推断）；数据流 / 数据模型需要 --graph 传入图文档。</p>' : ''}
+</section>`
+}
+
+function renderLensPage(results) {
+  const nav = results.length > 1
+    ? `<nav class="nav">${results.map((r) => `<a href="#mr-${escHtml(String(r.repo.id))}-${escHtml(String(mrLocalId(r.m)))}">!${escHtml(mrLocalId(r.m))} · ${escHtml(String(r.m.targetProjectPathWithNamespace || pick(r.repo, 'pathWithNamespace', 'path_with_namespace') || r.repo.id).split('/').pop())}</a>`).join('')}</nav>`
+    : ''
+  const title = results.length > 1
+    ? `变更审查 · ${results.length} 个 MR`
+    : `!${escHtml(mrLocalId(results[0].m))} ${escHtml(pick(results[0].m, 'title', 'name') || '')}`
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>${title}</title>
+<style>
+:root{color-scheme:light dark}
+body{font:14px/1.55 -apple-system,system-ui,"PingFang SC",sans-serif;margin:0;padding:28px 32px;max-width:1100px}
+h1{font-size:19px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 10px;padding-bottom:6px;border-bottom:1px solid #8883}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #8882}
+th{font-weight:600;opacity:.65}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.meta{display:grid;grid-template-columns:110px 1fr;gap:2px 12px;font-size:13px;margin:12px 0}.meta dt{opacity:.6}.meta dd{margin:0}
+.fig{margin:14px 0;overflow:auto;border:1px solid #8883;border-radius:8px;padding:8px;background:#fff}
+.cap{font:600 13px/1.6 ui-sans-serif,system-ui,sans-serif;color:#333;padding:2px 4px 6px}
+.pass{color:#0a7d33}.fail{color:#c00}.dim{opacity:.6;font-size:12px}
+.nav{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 18px;font-size:13px}.nav a{color:#06c;text-decoration:none;border-bottom:1px dotted #06c}
+section + section{margin-top:40px;padding-top:24px;border-top:2px solid #8884}
+</style></head><body>
+${nav}
+${results.map(lensSectionHtml).join('\n')}
+</body></html>`
+}
+
 // ---------- 参数与入口 ----------
 
 function parseArgs(argv) {
@@ -889,7 +1330,7 @@ function parseArgs(argv) {
   const positionals = []
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === '--json' || a === '--all' || a === '--diff') {
+    if (a === '--json' || a === '--all' || a === '--diff' || a === '--png' || a === '--publish') {
       flags[a.slice(2)] = true
     } else if (a.startsWith('--')) {
       const key = a.slice(2)
@@ -929,10 +1370,13 @@ const USAGE = `codeup — 云效 Codeup MR / Projex 工作项 CLI（dreambt.code
   codeup claim <编号> [--status <id|名>] [--space S]   认领工作项：指派给自己 + 流转「处理中」（T1）
   codeup claim [--space S] [--json]                    待认领：未指派需求/缺陷前 10 条
   codeup open mr <id> [--repo R]                   浏览器打开 MR
+  codeup lens <id>[@repo]… [--dir D] [--graph G|ID=G,…] 变更图 → SVG → 本地 HTML 报告（多 MR 汇总 index.html）
+                [--out DIR] [--png] [--publish]    缺 --graph 时按 diff 目录聚合（架构视图）
+                                                   --publish 提交到 pr-lens/<id> 分支并发评论
   codeup auth                                      把 $YUNXIAO_ACCESS_TOKEN 落盘 ~/.orca-codeup/token（0600）
                                                    供插件面板后台执行（只跑一次；终端用法不变）
 
-环境变量：YUNXIAO_ACCESS_TOKEN（必填）· CODEUP_ORG · CODEUP_SPACE · CODEUP_API_BASE
+环境变量：YUNXIAO_ACCESS_TOKEN（必填）· CODEUP_ORG · CODEUP_SPACE · CODEUP_API_BASE · CODEUP_LENS_ROOTS · CODEUP_PR_LENS_BIN
 写操作 4xx 时会打印降级提示；T2 操作请在 Orca 面板里点（有确认弹层）。`
 
 async function main() {
@@ -960,6 +1404,7 @@ async function main() {
       case 'claim': return await cmdClaim(positionals[0], flags)
       case 'workitem': case 'wi': return await cmdWorkitem(positionals[0], flags)
       case 'open': return await cmdOpen(positionals[0], positionals[1], flags)
+      case 'lens': return await cmdLens(positionals, flags)
       default:
         console.error(`✗ 未知命令 ${cmd}\n${USAGE}`)
         process.exit(1)
