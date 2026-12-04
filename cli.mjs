@@ -1307,12 +1307,14 @@ function renderLensPage(results) {
 <html lang="zh-CN"><head><meta charset="utf-8"><title>${title}</title>
 <style>
 :root{color-scheme:light dark}
-body{font:14px/1.55 -apple-system,system-ui,"PingFang SC",sans-serif;margin:0;padding:28px 32px;max-width:1100px}
+body{font:14px/1.55 -apple-system,system-ui,"PingFang SC",sans-serif;margin:0;padding:28px 32px}
+body>h1,body>p,body>nav,section>h1,section>h2,section>p,section>dl,section>table,section>ul{max-width:1100px}
 h1{font-size:19px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 10px;padding-bottom:6px;border-bottom:1px solid #8883}
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #8882}
 th{font-weight:600;opacity:.65}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
 .meta{display:grid;grid-template-columns:110px 1fr;gap:2px 12px;font-size:13px;margin:12px 0}.meta dt{opacity:.6}.meta dd{margin:0}
-.fig{margin:14px 0;overflow:auto;border:1px solid #8883;border-radius:8px;padding:8px;background:#fff}
+.fig{margin:14px -32px;overflow-x:hidden;border:1px solid #8883;border-radius:8px;padding:8px;background:#fff}
+.fig svg{display:block;max-width:100%;height:auto}
 .cap{font:600 13px/1.6 ui-sans-serif,system-ui,sans-serif;color:#333;padding:2px 4px 6px}
 .pass{color:#0a7d33}.fail{color:#c00}.dim{opacity:.6;font-size:12px}
 .nav{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 18px;font-size:13px}.nav a{color:#06c;text-decoration:none;border-bottom:1px dotted #06c}
