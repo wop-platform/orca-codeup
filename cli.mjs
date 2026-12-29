@@ -779,7 +779,8 @@ async function cmdCreateMr(flags) {
     sourceProjectId: repoId,
     targetBranch: target,
     targetProjectId: repoId,
-    title
+    title,
+    ...(typeof flags.description === 'string' ? { description: flags.description } : {})
   })
   const m = (d && typeof d === 'object' && !Array.isArray(d)) ? (asList(d)[0] || d) : d
   const id = mrLocalId(m)
@@ -1362,7 +1363,7 @@ const USAGE = `codeup — 云效 Codeup MR / Projex 工作项 CLI（dreambt.code
            [--space S] [--json]
   codeup workitem <编号> [--space S] [--json]      工作项详情（描述/负责人/迭代）
   codeup create-mr [--repo R] [--title T]          建 MR（源=当前分支，目标=默认分支）
-                  [--source B] [--target B]
+                  [--description D] [--source B] [--target B]
   codeup comment <id> --text '...' [--repo R]      MR 评论（T1，resolved 默认 false）；--file F --line N
                   [--resolved true|false]           两者同给=行内评论，--resolved true 标已解决
   codeup approve <id> [--repo R] [--note '...']    评审通过（T2，面板有二次确认）
