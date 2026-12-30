@@ -142,7 +142,7 @@ codeup auth                                      把 $YUNXIAO_ACCESS_TOKEN 落�
 codeup repos                                     组织仓库列表
 codeup mrs [--repo R] [--all]                    MR 列表（默认 open）
 codeup mr <id> [--repo R] [--diff] [--json]      MR 详情；--diff 全量补丁（本地 clone 免 API）
-codeup create-mr [--title T] [--source B] [--target B]   建 MR（源=当前分支）
+codeup create-mr [--title T] [--description D] [--source B] [--target B]   建 MR（源=当前分支）
 codeup comment <id> --text '...' [--file F --line N]     评论；--file+--line=行内
 codeup approve <id> [--note '...']               评审通过（T2）
 codeup merge <id> [--type ff-only|no-fast-forward|squash|rebase]   合并（T2）
